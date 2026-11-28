@@ -591,7 +591,7 @@ function setStatus(s) {
 
 function drawEditor() {
   const q = E.quiz;
-  applyTheme(themeOf(q.settings)); // svarfargene i redigeringen følger temaet
+  applyTheme(themeOf(q.settings), { css: false }); // svarfargene i redigeringen følger temaet
   const title = h('input', { class: 'title-input', value: q.title, placeholder: t('ed.title'), disabled: E.readonly, oninput: e => { q.title = e.target.value; changed(); } });
   const startBtn = h('button', { class: 'btn primary', onclick: () => startGame(false) }, t('ed.play'));
   shell(h('div', { class: 'editor' + (E.readonly ? ' readonly' : '') },

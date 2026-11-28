@@ -787,8 +787,8 @@ body.is-demo .react-bar { padding-bottom: 64px; }
   background: linear-gradient(90deg, rgba(120, 170, 190, .55), rgba(200, 230, 236, .75) 50%, rgba(120, 170, 190, .55)); }
 .cb-car { position: absolute; z-index: 5; width: 0; height: 0; transition: bottom 1.9s cubic-bezier(.3, .8, .3, 1); }
 .cb-cab { position: absolute; left: 0; bottom: 0; translate: -50% 0; width: 9cqh; height: 15cqh; box-sizing: border-box; border: 3px solid #0A1622; border-radius: 6px; overflow: hidden;
-  background: linear-gradient(180deg, #FFF6DD, #FFE3A6); display: flex; flex-direction: column; align-items: center; justify-content: space-between; box-shadow: 0 0 2.4cqh rgba(255, 217, 138, .5); }
-.cb-car.lead .cb-cab { box-shadow: 0 0 0 3px #F2C14E, 0 0 3cqh rgba(242, 193, 78, .7); }
+  background: linear-gradient(180deg, #F2FAF8, #CDEBE4); display: flex; flex-direction: column; align-items: center; justify-content: space-between; box-shadow: 0 0 2.4cqh rgba(165, 225, 210, .5); }
+.cb-car.lead .cb-cab { box-shadow: 0 0 0 3px #7FE3C4, 0 0 3cqh rgba(127, 227, 196, .7); }
 .cb-floor { width: 100%; background: #0A1622; color: #A5E1D2; font-size: 2.1cqh; font-weight: 800; text-align: center; line-height: 1.5; font-variant-numeric: tabular-nums; }
 .cb-cab .hiker { height: 11cqh; width: auto; display: block; }
 .cb-label { position: absolute; left: 0; bottom: 16cqh; translate: -50% 0; display: flex; flex-direction: column; align-items: center; background: rgba(255, 255, 255, .96); border-radius: 10px; padding: 3px 10px;
@@ -818,3 +818,19 @@ body.theme-city .react-btn[aria-label="🤜🤛"] { font-size: 1.4rem; letter-sp
 body.theme-city .banner { background: linear-gradient(180deg, #A5E1D2, #4FB7A0); color: #04191C; }
 body.theme-city .pbar-score { background: #E3F4EF; color: #0F2A2D; }
 body.theme-city .lobby-hiker .citizen.rare { filter: drop-shadow(0 0 10px rgba(242, 193, 78, .9)); }
+
+/* Metropolis: gult og oransje byttes til sjøgrønt og mørkeblått i selve spillet (forsiden og Studio beholder sine farger) */
+body.theme-city { --gold: #007272; --gold-2: #0B3A5C; --gold-hi: #0E8A8A; --gold-soft: #E3F4EF; --brown: #0B2238; }
+body.theme-city .btn.primary, body.theme-city .ribbon { background: linear-gradient(180deg, #0E8A8A, #0B4F6C); color: #fff; }
+body.theme-city .ptime, body.theme-city .badge { color: #fff; }
+body.theme-city .dots i.on { background: #007272; }
+body.theme-city .sunset { background: linear-gradient(180deg, #E3F4EF, #BFE3DD); }
+body.theme-city .sunset::before { background: linear-gradient(180deg, #021826, #0B3A5C 60%, #0E8A8A); }
+body.theme-city .sunset .sun { background: radial-gradient(circle at 40% 35%, #7FE3C4, #007272); box-shadow: 0 0 28px rgba(0, 114, 114, .6); color: #fff; }
+body.theme-city .exp-box { background: #F2FAF8; border-color: #BFE3DD; }
+body.theme-city .exp-panel { background: #F2FAF8; }
+body.theme-city .tile-flag path { fill: #007272; }
+body.theme-city :is(.hmain, .pmain) .mark stop:first-child { stop-color: #7FE3C4; }
+body.theme-city :is(.hmain, .pmain) .mark stop:nth-child(2) { stop-color: #0E8A8A; }
+body.theme-city :is(.hmain, .pmain) .mark stop:last-child { stop-color: #0B3A5C; }
+body.theme-city :is(.exp-box, .exp-panel) b { color: #007272; }

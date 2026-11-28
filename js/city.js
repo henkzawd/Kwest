@@ -252,7 +252,7 @@ export function cityPodiumScene(winners) {
     const w = winners[place];
     const car = w ? `<g class="lift" style="--from:${s.h - s.roof}px;animation-delay:${RISE[place]}s">
         <rect x="${s.carX + 4}" y="${s.roof - 4}" width="100" height="5" rx="2.5" fill="${s.metal}" class="roof-glow" style="animation-delay:${RISE[place] + 2.2}s"/>
-        <rect x="${s.carX}" y="${s.roof - 150}" width="108" height="150" rx="10" fill="#FFE9B0" stroke="#0A1622" stroke-width="5"/>
+        <rect x="${s.carX}" y="${s.roof - 150}" width="108" height="150" rx="10" fill="#E3F4EF" stroke="#0A1622" stroke-width="5"/>
         <svg x="${s.carX + 12}" y="${s.roof - 134}" width="84" height="126" viewBox="0 0 48 72">${citizenInner(w.id, w.color)}</svg>
       </g>` : '';
     return `<g transform="translate(${s.tx} ${s.ty}) scale(${S})">${body}

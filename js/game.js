@@ -54,13 +54,14 @@ const THEME_DATA = {
 };
 export let THEME = 'mountain';
 const fill = (arr, src) => { arr.length = 0; arr.push(...src); };
-export function applyTheme(name) {
+// css: false = bare svarfarger og reaksjoner (brukes i Studio, som beholder sine vanlige farger).
+export function applyTheme(name, { css = true } = {}) {
   THEME = THEMES.includes(name) ? name : 'mountain';
   const d = THEME_DATA[THEME];
   fill(COLORS, d.colors); fill(COLOR_FG, d.fg); fill(COLOR_EDGE, d.edge); fill(SHAPES, d.shapes); fill(CLOUD_COLORS, d.cloud);
   for (const k of Object.keys(REACTIONS)) delete REACTIONS[k];
   Object.assign(REACTIONS, d.reactions);
-  if (typeof document !== 'undefined') document.body?.classList.toggle('theme-city', THEME === 'city');
+  if (css && typeof document !== 'undefined') document.body?.classList.toggle('theme-city', THEME === 'city');
   return THEME;
 }
 // CSS-variablene til et svaralternativ: fyllfarge, symbolfarge og kantfarge.

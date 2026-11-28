@@ -823,8 +823,8 @@ function introTrail() {
   const d = 'M12 34 C 120 8, 220 40, 320 22 S 500 10, 566 26';
   return svg(`<svg class="intro-trail" viewBox="0 -4 600 52" aria-hidden="true">
     <path d="${d}" fill="none" stroke="#E7E4DA" stroke-width="7" stroke-linecap="round"/>
-    <path class="intro-trail-draw" d="${d}" pathLength="1" fill="none" stroke="#FFB424" stroke-width="7" stroke-linecap="round" style="animation-duration:${G.introMs || 3000}ms"/>
-    ${peakPennant(567, 30, 0.27, 'iq')}
+    <path class="intro-trail-draw" d="${d}" pathLength="1" fill="none" stroke="${CITY ? '#007272' : '#FFB424'}" stroke-width="7" stroke-linecap="round" style="animation-duration:${G.introMs || 3000}ms"/>
+    ${CITY ? '' : peakPennant(567, 30, 0.27, 'iq')}
   </svg>`);
 }
 
