@@ -838,9 +838,9 @@ body.theme-city :is(.exp-box, .exp-panel) b { color: #007272; }
 /* Metropolis: nedtellingen er en blåtrikk som kjører bortover skinnene */
 .sunset.tram-run .tram-city { position: absolute; left: 0; right: 0; bottom: 14%; width: 100%; height: 62%; }
 .sunset.tram-run .tram-rails { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 16%; }
-.sunset.tram-run .tram-wire { position: absolute; left: 0; right: 0; top: 16.5%; height: 2px; background: #2B3236; opacity: .7; }
-.sunset.tram-run .tram { position: absolute; z-index: 1; bottom: 14%; height: 72%; aspect-ratio: 240 / 64;
+.sunset.tram-run .tram-wire { position: absolute; left: 0; right: 0; top: 15%; height: 2px; background: #2B3236; opacity: .7; }
+.sunset.tram-run .tram { position: absolute; z-index: 1; bottom: 12%; height: 76%; aspect-ratio: 260 / 64;
   left: calc(1% + (1 - var(--p)) * 98%); transform: translateX(calc((var(--p) - 1) * 100%)); transition: left .3s linear, transform .3s linear; }
 .sunset.tram-run .tram > svg { display: block; width: 100%; height: 100%; }
-body.theme-city .sunset.tram-run .sun { left: 50%; top: 24%; height: 48%; transform: translateX(-50%); transition: none;
-  background: #fff; color: #0B3A5C; box-shadow: 0 0 0 2px #0B3A5C; font-size: clamp(1rem, 2.4vh, 1.5rem); }
+body.theme-city .sunset.tram-run .sun { left: 53.8%; top: 28%; width: 13.1%; height: 25%; aspect-ratio: auto; border-radius: 2px; transform: none; transition: none;
+  background: transparent; box-shadow: none; color: #A5E1D2; text-shadow: 0 0 6px rgba(127, 227, 196, .8); font-family: ui-monospace, "Consolas", monospace; font-size: clamp(.85rem, 2.1vh, 1.3rem); line-height: 1; }

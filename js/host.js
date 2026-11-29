@@ -897,23 +897,28 @@ function tramCountdown(left, time) {
       <path d="${Array.from({ length: 60 }, (_, i) => `M${i * 20 + 6} 6 h8 v10 h-8z`).join(' ')}" fill="#3E5262"/></svg>`));
 }
 
-// Blåtrikken (Oslo-trikken): tre ledd, strømavtaker på taket, fronten mot høyre.
-const BLUE_TRAM = `<svg viewBox="0 0 240 64" aria-hidden="true">
-  <path d="M110 15 L120 4 L130 15 M104 3 H136" fill="none" stroke="#2B3236" stroke-width="2.2" stroke-linejoin="round"/>
-  <path d="M18 14 H78 V50 H4 V28 Q4 14 18 14Z" fill="#4A90D9"/>
-  <rect x="80" y="14" width="76" height="36" fill="#4A90D9"/>
-  <path d="M158 14 H220 Q236 14 237 32 V50 H158Z" fill="#4A90D9"/>
-  <rect x="4" y="14" width="233" height="4" rx="2" fill="#DCE6EE"/>
-  <rect x="4" y="42" width="233" height="8" fill="#1F5FA8"/>
-  <rect x="78" y="14" width="2.5" height="36" fill="#1B2A3A"/><rect x="155.5" y="14" width="2.5" height="36" fill="#1B2A3A"/>
-  <g fill="#CFE9F2">
-    <rect x="12" y="22" width="14" height="12" rx="2"/><rect x="30" y="22" width="14" height="12" rx="2"/><rect x="62" y="22" width="12" height="12" rx="2"/>
-    <rect x="86" y="22" width="14" height="12" rx="2"/><rect x="104" y="22" width="14" height="12" rx="2"/><rect x="136" y="22" width="14" height="12" rx="2"/>
-    <rect x="164" y="22" width="14" height="12" rx="2"/><rect x="182" y="22" width="14" height="12" rx="2"/><path d="M218 22 H226 Q233 23 234 34 H218Z"/>
+// Blåtrikken (Oslo-trikken, den nye lavgulvstrikken): blå kasse, sammenhengende mørkt vindusbånd,
+// skrå og strømlinjeformet front mot høyre, strømavtaker på taket. Sekundene står på destinasjonsskiltet.
+const BLUE_TRAM = `<svg viewBox="0 0 260 64" aria-hidden="true">
+  <path d="M118 13 L128 3 L138 13 M112 2.5 H144" fill="none" stroke="#2B3236" stroke-width="2.2" stroke-linejoin="round"/>
+  <rect x="116" y="10" width="24" height="3" rx="1.5" fill="#1F7CC4"/>
+  <path d="M8 12 H224 Q236 12 243 22 L252 36 Q257 45 252 51 Q248 55 239 55 H8 Q4 55 4 50 V18 Q4 12 8 12Z" fill="#2F9BE8"/>
+  <path d="M8 16 H221 Q231 16 237 24 L246 36 H8 Q5 36 5 33 V19 Q5 16 8 16Z" fill="#0F1A24"/>
+  <path d="M226 17.5 Q232 18 236 24 L243.5 34.5 H226Z" fill="#24425A"/>
+  <g fill="#1F3A50">
+    <rect x="9" y="19" width="24" height="14" rx="1.5"/><rect x="58" y="19" width="26" height="14" rx="1.5"/>
+    <rect x="93" y="19" width="22" height="14" rx="1.5"/>
+    <rect x="173" y="19" width="22" height="14" rx="1.5"/><rect x="214" y="19" width="9" height="14" rx="1.5"/>
   </g>
-  <g fill="#1F5FA8"><rect x="47" y="20" width="12" height="26" rx="1.5"/><rect x="121" y="20" width="12" height="26" rx="1.5"/><rect x="200" y="20" width="12" height="26" rx="1.5"/></g>
-  <circle cx="234" cy="40" r="2.2" fill="#F4FAF9"/>
-  <g fill="#2B3236"><circle cx="22" cy="53" r="4"/><circle cx="36" cy="53" r="4"/><circle cx="111" cy="53" r="4"/><circle cx="125" cy="53" r="4"/><circle cx="200" cy="53" r="4"/><circle cx="214" cy="53" r="4"/></g>
+  <rect x="140" y="18" width="34" height="16" rx="1.5" fill="#0A1218"/>
+  <g fill="#16263A" stroke="#DDEAF3" stroke-width=".8">
+    <rect x="37" y="17" width="16" height="37" rx="1"/><rect x="119" y="17" width="16" height="37" rx="1"/><rect x="198" y="17" width="14" height="37" rx="1"/>
+  </g>
+  <path d="M45 17 V54 M127 17 V54 M205 17 V54" stroke="#DDEAF3" stroke-width=".8"/>
+  <rect x="88.5" y="12" width="2" height="43" fill="#1F7CC4"/><rect x="167.5" y="12" width="2" height="43" fill="#1F7CC4"/>
+  <path d="M4 50 H252 Q248 55 239 55 H8 Q4 55 4 50Z" fill="#1B2A3A"/>
+  <circle cx="245" cy="43" r="3.4" fill="#0F1A24"/><circle cx="245" cy="43" r="2.2" fill="none" stroke="#F4FAF9" stroke-width="1.2"/>
+  <rect x="236" y="47" width="10" height="1" rx=".5" fill="#1F7CC4"/>
 </svg>`;
 
 function renderQuestion(main) {
