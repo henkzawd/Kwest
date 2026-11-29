@@ -876,13 +876,45 @@ function answeredRow(cur) {
 }
 
 // Nedtellingen: sola går ned over fjellryggen, og himmelen mørkner mens tiden går.
+// I Metropolis kjører en blåtrikk bortover skinnene i stedet, under kjøreledningen, mens kvelden kommer.
 function sunset(left, time) {
+  if (CITY) return tramCountdown(left, time);
   return h('div', { class: 'sunset', style: { '--p': Math.max(0, left / time) } },
     h('div', { class: 'sun' }, Math.ceil(left / 1000)),
     svg(`<svg class="ridge" viewBox="0 0 1200 60" preserveAspectRatio="none" aria-hidden="true">
       <path d="M0 60 V34 L90 18 L170 30 L260 10 L350 26 L430 16 L520 32 L610 12 L700 28 L790 14 L880 30 L980 16 L1080 30 L1200 20 V60Z" fill="#7D8EA6"/>
       <path d="M0 60 V46 C 200 36, 420 50, 640 42 S 1000 36, 1200 44 V60Z" fill="#5E6F88"/></svg>`));
 }
+
+function tramCountdown(left, time) {
+  return h('div', { class: 'sunset tram-run', style: { '--p': Math.max(0, left / time) } },
+    svg(`<svg class="tram-city" viewBox="0 0 1200 60" preserveAspectRatio="none" aria-hidden="true">
+      <path d="M0 60 V34 H40 V22 H70 V30 H110 V12 H140 V26 H190 V18 H230 V36 H280 V8 H310 V24 H360 V30 H400 V14 H440 V28 H500 V20 H530 V34 H580 V10 H620 V26 H680 V16 H720 V30 H770 V22 H800 V12 H840 V28 H900 V18 H940 V34 H990 V14 H1030 V26 H1080 V20 H1120 V30 H1160 V16 H1200 V60Z" fill="#0B3A5C" opacity=".28"/></svg>`),
+    h('div', { class: 'tram-wire' }),
+    h('div', { class: 'tram' }, svg(BLUE_TRAM), h('div', { class: 'sun' }, Math.ceil(left / 1000))),
+    svg(`<svg class="tram-rails" viewBox="0 0 1200 20" preserveAspectRatio="none" aria-hidden="true">
+      <rect y="0" width="1200" height="20" fill="#5E7486"/><rect y="0" width="1200" height="4" fill="#C9D6DE"/>
+      <path d="${Array.from({ length: 60 }, (_, i) => `M${i * 20 + 6} 6 h8 v10 h-8z`).join(' ')}" fill="#3E5262"/></svg>`));
+}
+
+// Blåtrikken (Oslo-trikken): tre ledd, strømavtaker på taket, fronten mot høyre.
+const BLUE_TRAM = `<svg viewBox="0 0 240 64" aria-hidden="true">
+  <path d="M110 15 L120 4 L130 15 M104 3 H136" fill="none" stroke="#2B3236" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M18 14 H78 V50 H4 V28 Q4 14 18 14Z" fill="#4A90D9"/>
+  <rect x="80" y="14" width="76" height="36" fill="#4A90D9"/>
+  <path d="M158 14 H220 Q236 14 237 32 V50 H158Z" fill="#4A90D9"/>
+  <rect x="4" y="14" width="233" height="4" rx="2" fill="#DCE6EE"/>
+  <rect x="4" y="42" width="233" height="8" fill="#1F5FA8"/>
+  <rect x="78" y="14" width="2.5" height="36" fill="#1B2A3A"/><rect x="155.5" y="14" width="2.5" height="36" fill="#1B2A3A"/>
+  <g fill="#CFE9F2">
+    <rect x="12" y="22" width="14" height="12" rx="2"/><rect x="30" y="22" width="14" height="12" rx="2"/><rect x="62" y="22" width="12" height="12" rx="2"/>
+    <rect x="86" y="22" width="14" height="12" rx="2"/><rect x="104" y="22" width="14" height="12" rx="2"/><rect x="136" y="22" width="14" height="12" rx="2"/>
+    <rect x="164" y="22" width="14" height="12" rx="2"/><rect x="182" y="22" width="14" height="12" rx="2"/><path d="M218 22 H226 Q233 23 234 34 H218Z"/>
+  </g>
+  <g fill="#1F5FA8"><rect x="47" y="20" width="12" height="26" rx="1.5"/><rect x="121" y="20" width="12" height="26" rx="1.5"/><rect x="200" y="20" width="12" height="26" rx="1.5"/></g>
+  <circle cx="234" cy="40" r="2.2" fill="#F4FAF9"/>
+  <g fill="#2B3236"><circle cx="22" cy="53" r="4"/><circle cx="36" cy="53" r="4"/><circle cx="111" cy="53" r="4"/><circle cx="125" cy="53" r="4"/><circle cx="200" cy="53" r="4"/><circle cx="214" cy="53" r="4"/></g>
+</svg>`;
 
 function renderQuestion(main) {
   const cur = q();
