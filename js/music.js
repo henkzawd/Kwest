@@ -20,9 +20,11 @@ const pick = a => a[Math.floor(rnd() * a.length)];
 const seq = s => s.trim().split(/\s+/).map(x => { const [n, l] = x.split(':'); return [n, +l]; });
 
 // ---------- Lydmotoren (brukes både live og til forhåndsvisning) ----------
-export function createEngine(ac, { cleanup = true, soundtrack = 'whiteTiger' } = {}) {
+export function createEngine(ac, { cleanup = true, soundtrack = 'jotunheimen' } = {}) {
   const E = {};
   const gain = (v = 1) => { const g = ac.createGain(); g.gain.value = v; return g; };
+  const filter0 = (type, fq) => { const b = ac.createBiquadFilter(); b.type = type; b.frequency.value = fq; return b; };
+  const pan = v => { if (!ac.createStereoPanner) return gain(); const p = ac.createStereoPanner(); p.pan.value = v; return p; };
   const vol = gain(0.16);
   const soft = ac.createBiquadFilter(); soft.type = 'lowpass'; soft.frequency.value = 8500;
   const comp = ac.createDynamicsCompressor();
@@ -31,7 +33,14 @@ export function createEngine(ac, { cleanup = true, soundtrack = 'whiteTiger' } =
   const music = gain(); music.connect(vol); // dukkes når spørsmålet har egen lyd
   const verb = ac.createConvolver(); verb.buffer = impulse(ac, 3.4);
   const verbOut = gain(0.7); verb.connect(verbOut); verbOut.connect(music);
-  const fx = { dry: gain(), wet: verb }; fx.dry.connect(vol);
+  // Ekko som spretter mellom venstre og høyre (dempet, som i snøvær).
+  const echoIn = gain(), dL = ac.createDelay(2), dR = ac.createDelay(2), fb = gain(0.36), damp = filter0('lowpass', 2400), echoOut = gain(0.55);
+  const panL = pan(-0.7), panR = pan(0.7);
+  dL.delayTime.value = dR.delayTime.value = 0.45;
+  echoIn.connect(dL); dL.connect(damp); damp.connect(panL); damp.connect(dR); dR.connect(panR); dR.connect(fb); fb.connect(dL);
+  panL.connect(echoOut); panR.connect(echoOut); echoOut.connect(music);
+  E.echoTime = sec => [dL, dR].forEach(d => d.delayTime.setTargetAtTime(sec, ac.currentTime, 0.05));
+  const fx = { dry: gain(), wet: verb, echo: echoIn }; fx.dry.connect(vol);
 
   const noise = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
   { const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = rnd() * 2 - 1; }
@@ -39,10 +48,11 @@ export function createEngine(ac, { cleanup = true, soundtrack = 'whiteTiger' } =
   const FLUTE = wave([0, 1, 0.3, 0.12, 0.05, 0.025, 0.01]);
   const PLUCK = wave([0, ...Array.from({ length: 14 }, (_, i) => (i % 2 ? 0.7 : 1) / (i + 1) ** 1.35)]);
 
-  function out(o, level, wet) {
+  function out(o, level, wet, echo = 0) {
     const g = gain(level);
     g.connect(o.dry);
     if (wet) { const s = gain(wet); g.connect(s); s.connect(o.wet); }
+    if (echo && o.echo) { const e = gain(echo); g.connect(e); e.connect(o.echo); }
     return g;
   }
   function osc(type, fq, t, end) {
@@ -194,6 +204,115 @@ export function createEngine(ac, { cleanup = true, soundtrack = 'whiteTiger' } =
     [-4, 4].forEach(c => { const x = osc(BOWED, fq, t, end); x.detune.value = c; d.connect(x.detune); x.connect(inp); });
     outp.connect(a); a.connect(g);
   };
+  // ---------- Synther (Nordlys over Barcode) ----------
+  // El-piano (FM, som 80-tallets digitale pianoer): myk kjerne og en liten «tine» i anslaget.
+  E.ep = (o, t, fq, dur, vel = 0.3) => {
+    const end = t + dur + 1.8, g = out(o, 0.32, 0.35, 0.22), a = gain(0);
+    a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(vel, t + 0.004);
+    a.gain.setTargetAtTime(vel * 0.45, t + 0.005, 0.5); a.gain.setTargetAtTime(0, t + dur, 0.18);
+    const mod = osc('sine', fq, t, end), mi = gain(0), tine = osc('sine', fq * 14, t, t + 0.3), ti = gain(0);
+    mi.gain.setValueAtTime(fq * (0.9 + vel * 2), t); mi.gain.setTargetAtTime(fq * 0.25, t + 0.002, 0.3);
+    ti.gain.setValueAtTime(fq * 0.9, t); ti.gain.setTargetAtTime(0, t + 0.001, 0.025);
+    mod.connect(mi); tine.connect(ti);
+    [0, 7].forEach(c => { const x = osc('sine', fq, t, end); x.detune.value = c; mi.connect(x.frequency); ti.connect(x.frequency); x.connect(a); });
+    a.connect(g);
+  };
+  // Synthpute med sakte filterbølge – nordlyset.
+  E.pad = (o, t, freqs, dur, vel = 0.12, att = 0.6) => {
+    const rel = t + Math.max(dur, att), end = rel + 2;
+    const g = out(o, 0.22, 0.6, 0.12), lp = filter('lowpass', 900, 2.5), a = gain(0);
+    const lfo = osc('sine', 0.11 + rnd() * 0.05, t, end), lg = gain(420); lfo.connect(lg); lg.connect(lp.frequency);
+    a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(vel, t + att); a.gain.setTargetAtTime(0, rel, 0.4);
+    freqs.forEach(fq => [-10, 10].forEach(c => { const x = osc('sawtooth', fq, t, end); x.detune.value = c + (rnd() - 0.5) * 4; x.connect(lp); }));
+    lp.connect(a); a.connect(g);
+  };
+  // Høye, svevende toner som skimrer (nordlys).
+  E.shimmer = (o, t, freqs, dur, vel = 0.05) => {
+    const g = out(o, 0.43, 0.9, 0.3), end = t + dur + 2.5;
+    freqs.forEach(fq => {
+      const x = osc('sine', fq, t, end), a = gain(0), tr = osc('sine', 4 + rnd() * 3, t, end), tg = gain(vel * 0.35);
+      a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(vel, t + dur * 0.45); a.gain.setTargetAtTime(0, t + dur * 0.55, dur * 0.25);
+      tr.connect(tg); tg.connect(a.gain); x.connect(a); a.connect(g);
+    });
+  };
+  // Kort synthtone til den boblende figuren (arpeggio).
+  E.arp = (o, t, fq, vel = 0.2, bright = 2500) => {
+    const g = out(o, 0.6, 0.2, 0.4), lp = filter('lowpass', bright, 1.5), a = gain(0);
+    lp.frequency.setValueAtTime(bright, t); lp.frequency.setTargetAtTime(Math.max(300, fq * 1.2), t + 0.003, 0.07);
+    a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(vel, t + 0.003); a.gain.setTargetAtTime(0, t + 0.004, 0.11);
+    osc('square', fq, t, t + 0.7).connect(lp); lp.connect(a); a.connect(g);
+  };
+  E.bass = (o, t, fq, dur, vel = 0.35) => {
+    const g = out(o, 0.29, 0.04), lp = filter('lowpass', 900, 1.2), a = gain(0);
+    lp.frequency.setValueAtTime(900, t); lp.frequency.setTargetAtTime(260, t + 0.003, 0.08);
+    a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(vel, t + 0.005); a.gain.setTargetAtTime(vel * 0.6, t + 0.01, 0.12); a.gain.setTargetAtTime(0, t + dur, 0.03);
+    osc('sawtooth', fq, t, t + dur + 0.3).connect(lp);
+    const sub = gain(0.7); osc('sine', fq, t, t + dur + 0.3).connect(sub); sub.connect(a);
+    lp.connect(a); a.connect(g);
+  };
+  // Myk sang-lead (glass).
+  E.glass = (o, t, fq, dur, vel = 0.3) => {
+    const att = Math.min(0.04, dur * 0.3), rel = t + Math.max(att, dur), end = rel + 1;
+    const g = out(o, 0.42, 0.5, 0.35), lp = filter('lowpass', Math.min(fq * 4, 5000), 0.7), a = gain(0);
+    a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(vel, t + att); a.gain.setTargetAtTime(vel * 0.7, t + att, 0.3); a.gain.setTargetAtTime(0, rel, 0.12);
+    const l = osc('sine', 5.4, t, end), d = gain(0), vs = t + Math.min(0.25, dur * 0.5);
+    d.gain.setValueAtTime(0, vs); d.gain.linearRampToValueAtTime(12, vs + 0.35); l.connect(d);
+    [['triangle', 1, 1], ['sine', 2, 0.25]].forEach(([w, r, v]) => { const x = osc(w, fq * r, t, end), xv = gain(v); d.connect(x.detune); x.connect(xv); xv.connect(lp); });
+    lp.connect(a); a.connect(g);
+  };
+  // Trommemaskin, dempet som i snø.
+  E.kick = (o, t, vel = 0.5) => {
+    const g = out(o, 0.6, 0.05), x = osc('sine', 150, t, t + 0.5), a = gain(0);
+    x.frequency.exponentialRampToValueAtTime(46, t + 0.11);
+    a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(vel, t + 0.003); a.gain.setTargetAtTime(0, t + 0.01, 0.12);
+    x.connect(a); a.connect(g);
+  };
+  E.clap = (o, t, vel = 0.3) => {
+    const g = out(o, 1.35, 0.45), bp = filter('bandpass', 1500, 0.8), a = gain(0);
+    a.gain.setValueAtTime(0, t);
+    [0, 0.011, 0.022].forEach(d => { a.gain.setValueAtTime(vel, t + d); a.gain.setTargetAtTime(vel * 0.15, t + d + 0.001, 0.004); });
+    a.gain.setValueAtTime(vel * 0.8, t + 0.033); a.gain.setTargetAtTime(0, t + 0.034, 0.07);
+    noiseSrc(t, t + 0.5).connect(bp); bp.connect(a); a.connect(g);
+  };
+  E.hat = (o, t, vel = 0.12, open = false) => {
+    const g = out(o, 0.64, 0.12), hp = filter('highpass', 7000), lp = filter('lowpass', 10500), a = gain(0);
+    a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(vel, t + 0.002); a.gain.setTargetAtTime(0, t + 0.003, open ? 0.11 : 0.022);
+    noiseSrc(t, t + (open ? 0.8 : 0.2)).connect(hp); hp.connect(lp); lp.connect(a); a.connect(g);
+  };
+  E.crash = (o, t, vel = 0.3) => {
+    const g = out(o, 0.3, 0.5), hp = filter('highpass', 3500), a = gain(0);
+    a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(vel, t + 0.003); a.gain.setTargetAtTime(0, t + 0.005, 0.55);
+    noiseSrc(t, t + 3).connect(hp); hp.connect(a); a.connect(g);
+  };
+  // Stigende sus (bygger spenning) frem til tiden t + dur.
+  E.riser = (o, t, dur, vel = 0.25) => {
+    const g = out(o, 0.35, 0.5, 0.2), bp = filter('bandpass', 300, 2.2), a = gain(0), end = t + dur;
+    bp.frequency.setValueAtTime(300, t); bp.frequency.exponentialRampToValueAtTime(6000, end);
+    a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(vel, end); a.gain.setTargetAtTime(0, end, 0.04);
+    noiseSrc(t, end + 0.4).connect(bp); bp.connect(a); a.connect(g);
+  };
+  // Heisklokke: en myk «ding».
+  E.ding = (o, t, fq, vel = 0.2) => {
+    const g = out(o, 0.72, 0.5, 0.15);
+    [[1, 1], [2, 0.18], [3, 0.06]].forEach(([r, v]) => {
+      const a = gain(0);
+      a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(vel * v, t + 0.006); a.gain.setTargetAtTime(0, t + 0.008, 0.38 / r);
+      osc('sine', fq * r, t, t + 2.2).connect(a); a.connect(g);
+    });
+  };
+  E.blip = (o, t, fq = 1500, vel = 0.2) => {
+    const g = out(o, 0.4, 0.2, 0.2), a = gain(0);
+    a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(vel, t + 0.003); a.gain.setTargetAtTime(0, t + 0.004, 0.035);
+    osc('sine', fq, t, t + 0.3).connect(a); a.connect(g);
+  };
+  // Snøfall: et svakt sus som pulserer sakte. Returnerer en «stopp»-knapp.
+  E.snow = (o, t, vel = 0.1) => {
+    const g = out(o, 0.32, 0.3), lp = filter('lowpass', 1300), hp = filter('highpass', 280), a = gain(0), end = t + 3600;
+    a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(vel, t + 3);
+    const lfo = osc('sine', 0.09, t, end), lg = gain(vel * 0.4); lfo.connect(lg); lg.connect(a.gain);
+    const n = noiseSrc(t, end); n.connect(lp); lp.connect(hp); hp.connect(a); a.connect(g);
+    return { stop(at) { [n, lfo].forEach(x => { try { x.stop(at); } catch { /* allerede stoppet */ } }); } };
+  };
   // Pauker.
   E.timpani = (o, t, fq, vel = 0.4) => {
     const g = out(o, 0.5, 0.3);
@@ -245,7 +364,7 @@ export function createEngine(ac, { cleanup = true, soundtrack = 'whiteTiger' } =
   let cur = null;
   const gone = []; // utfasede stemninger kobles fra når etterklangen har dødd ut
   const retire = (old, at, tau = FADE / 3) => {
-    [old.out.dry.gain, old.out.wet.gain].forEach(p => {
+    [old.out.dry.gain, old.out.wet.gain, old.out.echo.gain].forEach(p => {
       if (p.cancelAndHoldAtTime) p.cancelAndHoldAtTime(at); else p.cancelScheduledValues(at);
       p.setTargetAtTime(0, at, tau);
     });
@@ -255,31 +374,31 @@ export function createEngine(ac, { cleanup = true, soundtrack = 'whiteTiger' } =
   // «end»: spørsmålsmusikken spiller litt over et sekund til i samme tempo, avslutter med et slag, og så blir det stille.
   E.setScene = (name, opts = {}, at = ac.currentTime) => {
     if (cur && cur.name === name) { Object.assign(cur.opts, opts); return; }
-    if (name === 'end' && cur?.def.outro) { cur.name = 'end'; cur.endAt = at + 1.1; return; }
+    if (name === 'end' && cur?.def.outro) { cur.name = 'end'; cur.endAt = at + (cur.def.outroDelay ?? 1.1); return; }
     if (cur) retire(cur, at);
     cur = null;
     const def = SCENES[name];
     if (!def) return;
-    const dry = gain(0), wet = gain(0);
-    dry.connect(music); wet.connect(verb);
+    const dry = gain(0), wet = gain(0), echo = gain(0);
+    dry.connect(music); wet.connect(verb); echo.connect(echoIn);
     const fadeIn = name === 'podium' ? 0.05 : 1.2;
-    [dry.gain, wet.gain].forEach(p => { p.setValueAtTime(0, at); p.linearRampToValueAtTime(1, at + fadeIn); });
-    const s = { name, def, opts: { ...opts }, out: { dry, wet }, n: 0, t: at + 0.05, q: new Map() };
+    [dry.gain, wet.gain, echo.gain].forEach(p => { p.setValueAtTime(0, at); p.linearRampToValueAtTime(1, at + fadeIn); });
+    const s = { name, def, opts: { ...opts }, out: { dry, wet, echo }, n: 0, t: at + 0.05, q: new Map() };
     s.at = (n, fn) => { if (!s.q.has(n)) s.q.set(n, []); s.q.get(n).push(fn); };
     def.setup(s, s.t);
     cur = s;
   };
   // Bytt lydspor: det som spiller tones ut, og neste skjerm bruker det nye.
-  E.useSoundtrack = id => { SCENES = (SOUNDTRACKS[id] || SOUNDTRACKS.whiteTiger)(E); if (cur) { retire(cur, ac.currentTime); cur = null; } };
-  E.tension = p => { if (cur?.name === 'question') cur.opts.p = p; };
+  E.useSoundtrack = id => { SCENES = (SOUNDTRACKS[id] || SOUNDTRACKS.jotunheimen)(E); if (cur) { retire(cur, ac.currentTime); cur = null; } };
+  E.tension = (p, left) => { if (cur?.name === 'question') { cur.opts.p = p; cur.opts.left = left; } }; // left: sekunder igjen
   E.pump = (until, now = until - 1) => {
-    while (gone.length && gone[0][0] < now) { const o = gone.shift()[1]; o.dry.disconnect(); o.wet.disconnect(); }
+    while (gone.length && gone[0][0] < now) { const o = gone.shift()[1]; o.dry.disconnect(); o.wet.disconnect(); o.echo.disconnect(); }
     const s = cur;
     if (!s) return;
     if (s.t < now) s.t = now + 0.05; // fanen har sovet: hopp over i stedet for å spille alt på en gang
     while (s.t < until) {
       const sd = 30 / s.def.bpm(s);
-      if (s.endAt && s.t >= s.endAt && s.n % 2 === 0) { s.def.outro(s, s.t); retire(s, s.t + 0.3, 0.35); cur = null; return; }
+      if (s.endAt && s.t >= s.endAt && (s.n % 2 === 0 || s.def.outroDelay === 0)) { s.def.outro(s, s.t); retire(s, s.t + 0.3, 0.35); cur = null; return; }
       (s.q.get(s.n) || []).forEach(fn => fn(s.t, sd));
       s.q.delete(s.n);
       s.def.step(s, s.n, s.t, sd);
@@ -298,8 +417,9 @@ export function createEngine(ac, { cleanup = true, soundtrack = 'whiteTiger' } =
 // Hvert lydspor lager sine egne stemninger (lobby, question, calm, scoreboard, podium) av instrumentene i motoren.
 // Nye lydspor legges til her og i SOUNDTRACKS i game.js (og får et navn i i18n.js).
 const SOUNDTRACKS = {
-  whiteTiger, // Tempelet til den hvite tigeren: bambusfløyte, klimpret streng, tempeltromme og vindspill i D-moll-pentaton
+  temple: whiteTiger, // Tempelet til den hvite tigeren: bambusfløyte, klimpret streng, tempeltromme og vindspill i D-moll-pentaton
   jotunheimen, // Jotunheimen: strykere, horn, harpe og pauker i romantisk, Grieg-aktig stil
+  nordlys, // Nordlys over Barcode: lys synthwave/city-pop – el-piano, synthpute, ekko, trommemaskin, snø og nordlys
   none: () => ({}), // ingen musikk, bare lydeffekter
 };
 
@@ -572,6 +692,166 @@ function jotunheimen(E) {
   };
 }
 
+function nordlys(E) {
+  const ch = str => str.split(' ').map(midi);
+  const F = m => hz(m);
+  const line = (s, n, list, play, vel, shift = 0) => {
+    let pos = n;
+    list.forEach(([x, l]) => {
+      if (x !== 'r') { const fq = F(midi(x) + shift); s.at(pos, (t, sd) => play(s.out, t, fq, l * sd * 0.92, vel * (0.92 + rnd() * 0.16))); }
+      pos += l;
+    });
+    return pos;
+  };
+  const ep = (o, t, fq, d, v) => E.ep(o, t, fq, d, v);
+  const glass = (o, t, fq, d, v) => E.glass(o, t, fq, d, v);
+  const both = (o, t, fq, d, v) => { E.ep(o, t, fq, d, v); E.glass(o, t, fq * 2, d, v * 0.45); };
+  const upper = c => c.slice(1).map(m => m + 12);
+  const flake = (s, t) => E.bell(s.out, t, F(pick(ch('C6 D6 F6 G6 A6 C7'))), 0.05, 2.2); // snøfnugg
+
+  // Tittelskjermen: Bjørvika en vinterkveld. «Royal road»-akkorder (IV–V–iii–vi) i F-dur, som i japansk city-pop.
+  const EVE_CH = ['Bb2 F3 A3 D4', 'C3 G3 Bb3 E4', 'A2 G3 C4 E4', 'D3 F3 A3 C4', 'Bb2 F3 A3 D4', 'C3 G3 Bb3 E4', 'F2 E3 A3 C4 G4', 'F2 C4 F4 A4'].map(ch);
+  const EVE = seq(`r:1 A4:1 C5:1 D5:1 F5:2 E5:1 D5:1 E5:3 D5:1 C5:2 G4:2 r:1 E5:1 G5:1 E5:1 D5:2 C5:2 D5:2 C5:1 A4:1 C5:4
+    r:1 A4:1 C5:1 D5:1 F5:2 A5:2 G5:3 F5:1 E5:2 C5:2 E5:2 F5:2 G5:1 A5:1 G5:2 F5:6 r:2`);
+  // Rushtid (d-moll, i–VI–III–VII): går fortere og bygger seg opp mot slutten.
+  const RUSH_CH = ['D2 A3 D4 F4', 'Bb1 F3 Bb3 D4', 'F2 A3 C4 F4', 'C2 G3 C4 E4'].map(ch);
+  // Heisene (G-dur): akkordene klatrer trinnvis oppover, som en heis.
+  const LIFT_CH = ['G2 F#3 B3 D4', 'A2 G3 C4 E4', 'B2 A3 D4 F#4', 'C3 B3 E4 G4', 'A2 G3 C4 E4', 'B2 A3 D4 F#4', 'C3 B3 E4 G4', 'D3 C4 F#4 A4'].map(ch);
+  const LIFT = seq(`r:1 B4:1 D5:1 F#5:1 A5:2 G5:2 r:1 C5:1 E5:1 G5:1 B5:2 A5:2 r:1 D5:1 F#5:1 A5:1 B5:4 C6:2 B5:1 G5:1 E5:4
+    r:1 A4:1 C5:1 E5:1 G5:2 E5:2 r:1 B4:1 D5:1 F#5:1 A5:2 F#5:2 G5:2 E5:1 G5:1 B5:2 C6:2 D6:6 r:2`);
+  // Skylinen (C-dur): stor, lys hymne når gulltårnet er oppe.
+  const SKY_CH = ['F2 E3 A3 C4', 'G2 D3 G3 B3', 'E2 D3 G3 B3', 'A2 E3 A3 C4', 'F2 E3 A3 C4', 'G2 D3 G3 B3', 'C3 G3 C4 E4', 'C3 G3 C4 E4'].map(ch);
+  const SKY = seq(`E5:2 F5:1 G5:1 A5:2 G5:2 G5:2 F5:1 E5:1 D5:4 E5:2 G5:1 B5:1 B5:2 A5:2 A5:3 G5:1 E5:4
+    F5:1 G5:1 A5:2 C6:2 B5:1 A5:1 B5:3 A5:1 G5:2 D5:2 E5:2 G5:2 C6:4 C6:6 r:2`);
+  const SKY_AT = 10; // første slag kommer når gulltårnet er nesten oppe
+  let joinAt = 0, joinN = 0;
+  const JOIN = ch('C5 D5 F5 G5 A5 C6 D6 F6');
+
+  return {
+    lobby: {
+      bpm: () => 100,
+      setup(s, t) { E.echoTime(0.45); s.drone = E.snow(s.out, t, 0.12); s.cycle = 0; },
+      step(s, n, t, sd) {
+        const k = n % 8, bar = n >> 3, c = EVE_CH[bar < 2 ? 7 : (bar - 2) % 8], up = upper(c);
+        if (k === 0) {
+          E.pad(s.out, t, c.slice(1).map(F), sd * 8, 0.1, 0.9);
+          if (bar % 2 === 0) E.shimmer(s.out, t, c.slice(1).map(m => F(m + 24)), sd * 14, 0.04);
+        }
+        if (k % 2 === 0) E.bass(s.out, t, F(c[0] + (k % 4 ? 12 : 0)), sd * 1.6, 0.24);
+        E.arp(s.out, t, F(up[[0, 1, 2, 3, 2, 1, 0, 1][k] % up.length]), 0.13, 1800);
+        if (k === 0 || k === 4) E.kick(s.out, t, 0.3);
+        if (k % 2) E.hat(s.out, t, 0.06);
+        if (rnd() < 0.03) flake(s, t);
+        if (bar >= 2 && (bar - 2) % 8 === 0 && k === 0) {
+          const lead = [ep, null, glass, null][s.cycle++ % 4];
+          if (lead) line(s, n, EVE, lead, lead === ep ? 0.32 : 0.26);
+        }
+      },
+    },
+    question: {
+      bpm: s => 104 + 40 * (s.opts.pre ? 0 : s.opts.p || 0) ** 1.3,
+      outroDelay: 0, // det store slaget kommer med en gang fasiten vises
+      setup(s, t) { E.echoTime(0.43); s.drone = E.snow(s.out, t, 0.07); },
+      step(s, n, t, sd) {
+        const pre = s.opts.pre, p = pre ? 0 : Math.min(1, s.opts.p || 0), left = pre ? 99 : s.opts.left ?? 99;
+        const k = n % 8, c = RUSH_CH[(n >> 3) % 4], up = upper(c);
+        if (k === 0) E.pad(s.out, t, c.slice(1).map(F), sd * 8, 0.06 + p * 0.1, 0.3);
+        const bright = 1400 + 3600 * p, av = 0.12 + 0.1 * p;
+        E.arp(s.out, t, F(up[(2 * k) % up.length]), av, bright);
+        if (!pre) E.arp(s.out, t + sd / 2, F(up[(2 * k + 1) % up.length] + (p > 0.75 ? 12 : 0)), av * 0.85, bright);
+        if (pre) return;
+        E.bass(s.out, t, F(c[0] + (k % 2 ? 12 : 0)), sd * 0.8, 0.3);
+        if (p < 0.3 ? k % 4 === 0 : k % 2 === 0) E.kick(s.out, t, 0.42);
+        if (k % 2) E.hat(s.out, t, 0.06 + 0.08 * p, p >= 0.75);
+        if (p >= 0.5) E.hat(s.out, t + sd / 2, 0.035 + 0.04 * p);
+        if (p >= 0.5 && (k === 2 || k === 6)) E.clap(s.out, t, 0.2 + 0.1 * p);
+        if (n % 32 === 16 && p < 0.8) line(s, n, seq('A4:2 D5:2 F5:4'), glass, 0.2);
+        // De siste sekundene: et stigende sus og en trommevirvel som bygger seg opp.
+        if (left <= 4 && !s.rose) { s.rose = true; E.riser(s.out, t, Math.max(0.5, left), 0.5); }
+        if (left <= 2) [0, sd / 2].forEach(d => E.clap(s.out, t + d, 0.12 + 0.35 * Math.min(1, 1 - left / 2)));
+      },
+      outro(s, t) { // det store slaget: tromme, cymbal og en lys akkord
+        E.kick(s.out, t, 0.8); E.crash(s.out, t, 0.45);
+        E.bass(s.out, t, F(38), 1.2, 0.4);
+        ch('F4 A4 C5 E5').forEach(m => E.ep(s.out, t, F(m), 1.4, 0.28));
+        E.pad(s.out, t, ch('F3 C4 A4').map(F), 0.6, 0.12, 0.02);
+      },
+    },
+    calm: {
+      bpm: () => 70,
+      setup(s, t) { E.echoTime(0.64); s.drone = E.snow(s.out, t, 0.1); },
+      step(s, n, t, sd) {
+        const k = n % 8, c = ['F2 E3 A3 C4 G4', 'Bb2 F3 A3 D4'].map(ch)[(n >> 4) % 2];
+        if (n % 16 === 0) { E.pad(s.out, t, c.slice(1).map(F), sd * 16, 0.09, 1.5); E.shimmer(s.out, t, c.slice(1).map(m => F(m + 24)), sd * 16, 0.035); }
+        if ((k === 3 || k === 6) && rnd() < 0.35) E.ep(s.out, t, F(pick(upper(c))), 1.5, 0.12);
+        if (rnd() < 0.025) flake(s, t);
+      },
+    },
+    scoreboard: {
+      bpm: () => 112,
+      setup(s, t) { E.echoTime(0.4); s.next = 8; s.cycle = 0; },
+      step(s, n, t, sd) {
+        const k = n % 8, bar = n >> 3, c = LIFT_CH[bar < 1 ? 0 : (bar - 1) % 8], up = upper(c);
+        if (k === 0 || k === 3 || k === 4) E.kick(s.out, t, k === 0 ? 0.4 : 0.28);
+        if (k === 2 || k === 6) E.clap(s.out, t, 0.18);
+        if (k % 2) E.hat(s.out, t, 0.07);
+        E.hat(s.out, t + sd / 2, 0.03);
+        const b = { 0: 0, 3: 12, 4: 0, 6: 7, 7: 12 }[k];
+        if (b !== undefined) E.bass(s.out, t, F(c[0] + b), sd * 0.7, 0.28);
+        if (k === 1 || k === 5) c.slice(1).forEach(m => E.ep(s.out, t, F(m + 12), sd * 0.7, 0.1));
+        if (k === 0) E.pad(s.out, t, c.slice(1).map(F), sd * 8, 0.05, 0.2);
+        if (n === s.next) {
+          if (s.cycle < 2 || s.cycle % 2 === 0) { line(s, n, LIFT, ep, 0.3); s.at(n + 56, tt => E.ding(s.out, tt, F(86), 0.14)); }
+          s.cycle++; s.next += 64;
+        }
+      },
+    },
+    podium: {
+      bpm: () => 104,
+      setup(s, t) {
+        E.echoTime(0.43);
+        s.drone = E.snow(s.out, t, 0.08);
+        E.riser(s.out, t + 0.1, 2.78, 0.3);
+        E.pad(s.out, t, ch('G2 D3 G3 C4').map(F), 2.8, 0.1, 2.4);
+        for (let x = 1.2; x < 2.86; x += 0.072) E.clap(s.out, t + x, 0.05 + 0.22 * ((x - 1.2) / 1.66) ** 1.5);
+      },
+      step(s, n, t, sd) {
+        if (n < SKY_AT) return;
+        const m = n - SKY_AT, k = m % 8, bar = m >> 3, cyc = Math.floor(bar / 8), full = cyc < 2, c = SKY_CH[bar % 8], up = upper(c);
+        if (m === 0) { E.crash(s.out, t, 0.35); E.bell(s.out, t, F(84), 0.18, 4); }
+        if (k === 0) {
+          E.pad(s.out, t, c.slice(1).map(F), sd * 8, full ? 0.12 : 0.08, 0.2);
+          if (bar % 2 === 0) E.shimmer(s.out, t, c.slice(1).map(x => F(x + 24)), sd * 14, 0.04);
+        }
+        E.bass(s.out, t, F(c[0] + (k % 2 ? 12 : 0)), sd * 0.8, full ? 0.3 : 0.2);
+        E.arp(s.out, t, F(up[(2 * k) % up.length]), 0.12, full ? 3000 : 1800);
+        if (full) E.arp(s.out, t + sd / 2, F(up[(2 * k + 1) % up.length]), 0.1, 3000);
+        if (full ? k % 2 === 0 : k % 4 === 0) E.kick(s.out, t, 0.42);
+        if (full && (k === 2 || k === 6)) E.clap(s.out, t, 0.2);
+        if (k % 2) E.hat(s.out, t, 0.07);
+        if (rnd() < 0.02) flake(s, t);
+        if (k === 0 && bar % 8 === 0) {
+          const lead = cyc === 0 ? both : cyc === 1 ? glass : cyc % 2 === 0 ? ep : null;
+          if (lead) line(s, n, SKY, lead, lead === glass ? 0.26 : 0.3);
+        }
+      },
+    },
+    sfx: {
+      join(at) { // heisklokke: en myk «ding», tonen klatrer for hver ny elev
+        if (at - joinAt < 0.15) return;
+        joinN = at - joinAt > 3 ? 0 : joinN + 1; joinAt = at;
+        E.ding(E.fx, at, F(JOIN[joinN % JOIN.length]), 0.18);
+      },
+      go(at) { E.shimmer(E.fx, at, ch('F5 A5 C6 E6').map(F), 1.4, 0.035); E.ding(E.fx, at, F(77), 0.14); },
+      tick(at, o) { E.blip(E.fx, at, o?.last ? 1760 : 1320, 0.18); },
+      reveal(at) {
+        E.bell(E.fx, at, F(89), 0.2, 3);
+        ch('F5 A5 C6 E6').forEach((m, i) => E.ep(E.fx, at + 0.07 * i, F(m), 0.8, 0.22));
+      },
+    },
+  };
+}
+
 function impulse(ac, sec) { // etterklang som i en steinhall
   const sr = ac.sampleRate, len = Math.floor(sr * sec), b = ac.createBuffer(2, len, sr);
   for (let c = 0; c < 2; c++) {
@@ -593,7 +873,7 @@ let cfg = { muted: false, vol: DEFAULT_VOL };
 try { cfg = { ...cfg, ...JSON.parse(localStorage.getItem(KEY)) }; } catch { /* ingen lagring */ }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch { /* ingen lagring */ } };
 
-let ac = null, eng = null, timer = null, track = 'whiteTiger';
+let ac = null, eng = null, timer = null, track = 'jotunheimen';
 let want = { name: null, opts: {} };
 const playing = new Set();
 const running = () => ac && ac.state === 'running';
@@ -627,7 +907,7 @@ export const sound = {
     boot();
     if (running()) eng.setScene(want.name, want.opts);
   },
-  tension(p) { want.opts.p = p; if (running()) eng.tension(p); },
+  tension(p, left) { want.opts.p = p; want.opts.left = left; if (running()) eng.tension(p, left); },
   sfx(name, opts) { if (running()) eng.sfx(name, opts); },
   // Knapp og volumglidebryter til topplinjen.
   controls() {
