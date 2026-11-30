@@ -852,7 +852,12 @@ function typeEditor(q, ro, rerender) {
         const del = !ro && q.options.length > 2 ? h('button', { class: 'opt-del', title: t('common.delete'), onclick: () => { q.options.splice(i, 1); rerender(); } }, '✕') : null;
         return optionTile(i, q.type, inp, [mark, del]);
       }));
-      return h('div', null, grid, !ro && q.options.length < 4 ? h('button', { class: 'btn ghost small', onclick: () => { q.options.push(q.type === 'quiz' ? { text: '', correct: false } : { text: '' }); rerender(); } }, '+ ' + t('ed.option', { n: q.options.length + 1 })) : null);
+      // Flere riktige: læreren kan kreve at eleven velger alle de riktige for å få poeng.
+      const multi = q.type === 'quiz' && q.options.filter(o => o.correct).length >= 2
+        ? h('label', { class: 'check top all-correct' }, h('input', { type: 'checkbox', checked: !!q.allCorrect, disabled: ro, onchange: e => { if (e.target.checked) q.allCorrect = true; else delete q.allCorrect; changed(); } }),
+          h('span', null, h('b', null, t('ed.allCorrect')), h('small', { class: 'muted block' }, t('ed.allCorrectHelp'))))
+        : null;
+      return h('div', null, grid, multi, !ro && q.options.length < 4 ? h('button', { class: 'btn ghost small', onclick: () => { q.options.push(q.type === 'quiz' ? { text: '', correct: false } : { text: '' }); rerender(); } }, '+ ' + t('ed.option', { n: q.options.length + 1 })) : null);
     }
     case 'truefalse':
       return h('div', null, h('p', { class: 'muted' }, t('ed.correctIs')), h('div', { class: 'opts' },

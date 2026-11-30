@@ -110,6 +110,7 @@ const QUESTION_SCHEMA = {
     image: { type: 'string', description: 'Optional https:// URL of an image to show with the question.' },
     explanationImage: { type: 'string', description: 'Optional https:// URL of an image shown large in the explanation after answering (e.g. a molecule, graph or diagram), with the explanation text below it.' },
     discuss: { type: 'boolean', description: 'quiz/truefalse/poll: let students discuss with a neighbour and vote again.' },
+    allCorrect: { type: 'boolean', description: 'quiz with 2+ correct options: students pick several answers and only get points if they pick exactly all the correct ones. Use when the teacher wants "select all that apply".' },
   },
   required: ['type', 'text'],
 };

@@ -2,7 +2,7 @@
 import { h, svg, clear, qs, makePin, shuffle, baseUrl, normText, confirmBox, toast, zoomImage } from './util.js';
 import { t, langButton, useTheme } from './i18n.js';
 import { backend } from './backend.js';
-import { SHAPES, CLOUD_COLORS, SCORED, DISCUSS_TYPES, TEAM_COLORS, REACTIONS, answerStyle, themeOf, units, finaleIndex, colorIndex, playable, judge, speedPoints, basePoints, readTime, musicFor } from './game.js';
+import { SHAPES, CLOUD_COLORS, SCORED, DISCUSS_TYPES, TEAM_COLORS, REACTIONS, answerStyle, themeOf, units, gainUnits, setFloorScale, maxPoints, FLOORS, needsAll, optionCorrect, finaleIndex, colorIndex, playable, judge, speedPoints, basePoints, readTime, musicFor } from './game.js';
 import { icon } from './icons.js';
 import { wordmark, exclamationSvg, questionSvg, setFavicon, peakPennant } from './logo.js';
 import { hikerSvg, hash } from './hikers.js';
@@ -76,6 +76,7 @@ async function init() {
   if (!quiz.questions?.length) return center(exclamationSvg(80), t('host.notFound'));
   sound.use(musicFor(quiz.settings));
   CITY = useTheme(themeOf(quiz.settings)) === 'city';
+  setFloorScale(maxPoints(quiz));
 
   let restored = false;
   try {
@@ -288,10 +289,10 @@ function ranked() {
 
 function statePayload() {
   const st = { phase: G.phase, qi: G.qi, total: quiz ? total() : 0, round: G.round, rx: G.reactions };
-  if (CITY) st.th = 'city'; // mobilene bytter til samme tema
+  if (CITY) { st.th = 'city'; st.fl = maxPoints(quiz); } // mobilene bytter til samme tema og samme etasjeskala
   if (G.teams) st.teams = { n: G.teams, of: G.teamOf };
   const cur = q();
-  const qInfo = () => ({ type: cur.type, labels: G.labels, maxWords: cur.maxWords, min: cur.min, max: cur.max, step: cur.step, unit: cur.unit, finale: isFinale() || undefined });
+  const qInfo = () => ({ type: cur.type, multi: needsAll(cur) || undefined, labels: G.labels, maxWords: cur.maxWords, min: cur.min, max: cur.max, step: cur.step, unit: cur.unit, finale: isFinale() || undefined });
   if (G.phase === 'intro' && cur) {
     st.startsIn = Math.max(0, (G.introEnd || 0) - Date.now());
     st.remaining = cur.time * 1000;
@@ -301,7 +302,7 @@ function statePayload() {
     st.remaining = Math.max(0, G.qStart + cur.time * 1000 - Date.now());
     st.q = qInfo();
   }
-  if (G.phase === 'discuss' && cur) st.q = { type: cur.type, labels: G.labels };
+  if (G.phase === 'discuss' && cur) st.q = { type: cur.type, multi: needsAll(cur) || undefined, labels: G.labels };
   if (['reveal', 'scoreboard', 'podium'].includes(G.phase)) {
     st.q = cur ? { type: cur.type, scored: SCORED.includes(cur.type) } : null;
     // Forklaring og fasit sendes bare med i fasit-visningen (ikke på poengtavle/pallen).
@@ -402,7 +403,8 @@ function botValue(cur) {
   switch (cur.type) {
     case 'quiz': {
       const n = G.labels.length;
-      const ok = [...Array(n).keys()].filter(d => judge(cur, d, G.map));
+      const ok = [...Array(n).keys()].filter(d => optionCorrect(cur, d, G.map));
+      if (needsAll(cur)) return right ? ok : [...Array(n).keys()].filter(() => Math.random() < 0.5).concat(pick(n)).filter((d, i, a) => a.indexOf(d) === i);
       return right && ok.length ? ok[pick(ok.length)] : pick(n);
     }
     case 'poll': return pick(G.labels.length);
@@ -442,7 +444,8 @@ function toDiscuss() {
   const cur = q();
   const n = cur.type === 'truefalse' ? 2 : G.labels.length;
   G.first = Array(n).fill(0);
-  Object.values(G.answers).forEach(a => { if (G.first[a.value] !== undefined) G.first[a.value]++; });
+  Object.values(G.answers).forEach(a => [].concat(a.value).forEach(v => { if (G.first[v] !== undefined) G.first[v]++; }));
+  G.firstOk = Object.values(G.answers).filter(a => judge(cur, a.value, G.map)).length; // helt riktige i første runde
   G.firstN = Object.keys(G.answers).length;
   G.phase = 'discuss';
   sound.sfx('reveal');
@@ -514,7 +517,7 @@ function reveal() {
 function answerText(cur, v) {
   if (v === undefined || v === null) return '';
   switch (cur.type) {
-    case 'quiz': case 'poll': return cur.options[G.map ? G.map[v] : v]?.text ?? '';
+    case 'quiz': case 'poll': return [].concat(v).map(d => cur.options[G.map ? G.map[d] : d]?.text ?? '').join(' + ');
     case 'truefalse': return v === 0 ? t('ed.true') : t('ed.false');
     case 'order': return Array.isArray(v) ? v.map(d => cur.items[G.map[d]]).join(' > ') : '';
     case 'wordcloud': return Array.isArray(v) ? v.join(', ') : String(v);
@@ -846,18 +849,19 @@ function tiles(cur, opts = {}) {
   if (!G.labels && cur.type !== 'truefalse') return null;
   const labels = cur.type === 'truefalse' ? [t('ed.true'), t('ed.false')] : G.labels;
   const sum = a => a.reduce((x, y) => x + y, 0);
-  const pct = (a, i) => Math.round(100 * a[i] / Math.max(1, sum(a)));
+  // Med «alle riktige» kan hver elev velge flere kort, så andelen regnes av antall elever som svarte.
+  const pct = (a, i, tot) => Math.round(100 * a[i] / Math.max(1, tot || sum(a)));
   return h('div', { class: 'tiles n' + labels.length + (opts.reveal ? ' revealed' : '') },
     labels.map((label, i) => {
       const ci = colorIndex(cur.type, i);
       const correct = opts.correct?.[i];
       const style = answerStyle(ci);
-      if (opts.counts) style['--p'] = pct(opts.counts, i) + '%';
-      if (opts.first) style['--f'] = pct(opts.first, i) + '%';
+      if (opts.counts) style['--p'] = pct(opts.counts, i, opts.total) + '%';
+      if (opts.first) style['--f'] = pct(opts.first, i, opts.firstTotal) + '%';
       return h('div', { class: 'tile' + (opts.reveal && correct === false ? ' dim' : '') + (opts.reveal && correct ? ' ok' : ''), style },
         h('span', { class: 'shape' }, svg(SHAPES[ci])),
         h('span', { class: 'tile-text' }, label),
-        opts.counts ? h('span', { class: 'tile-pct' }, (opts.first ? pct(opts.first, i) + ' % → ' : '') + pct(opts.counts, i) + ' %') : null,
+        opts.counts ? h('span', { class: 'tile-pct' }, (opts.first ? pct(opts.first, i, opts.firstTotal) + ' % → ' : '') + pct(opts.counts, i, opts.total) + ' %') : null,
         opts.first ? h('span', { class: 'tile-first', title: t('host.round1') }) : null,
         opts.reveal && correct ? svg(FLAG) : null);
     }));
@@ -929,6 +933,7 @@ function renderQuestion(main) {
   if (cur.type === 'slider') middle = h('div', { class: 'slider-preview' }, h('span', null, cur.min), h('div', { class: 'slider-line' }), h('span', null, cur.max + (cur.unit ? ' ' + cur.unit : '')));
   put(main,
     questionHead(cur),
+    needsAll(cur) ? h('p', { class: 'multi-note' }, '☑ ' + t('host.pickAll')) : null,
     answeredRow(cur),
     h('div', { class: 'qbody' }, cur.image ? h('img', { class: 'qimg', src: cur.image, alt: '' }) : h('div', { class: 'qimg-empty' }, middle)),
     audioPlayer(cur, true),
@@ -953,12 +958,13 @@ function renderReveal(main) {
   if (cur.type === 'quiz' || cur.type === 'poll' || cur.type === 'truefalse') {
     const n = cur.type === 'truefalse' ? 2 : G.labels.length;
     const counts = Array(n).fill(0);
-    answers.forEach(a => { if (counts[a.value] !== undefined) counts[a.value]++; });
-    const correct = cur.type === 'poll' ? null : [...Array(n).keys()].map(i => judge(cur, i, G.map));
+    answers.forEach(a => [].concat(a.value).forEach(v => { if (counts[v] !== undefined) counts[v]++; }));
+    const correct = cur.type === 'poll' ? null : cur.type === 'quiz' ? [...Array(n).keys()].map(i => optionCorrect(cur, i, G.map)) : [...Array(n).keys()].map(i => judge(cur, i, G.map));
+    const multi = needsAll(cur);
     if (G.round === 2 && G.first && correct && G.firstN) {
       const pct = (c, tot) => Math.round(100 * c / Math.max(1, tot));
-      const before = pct(G.first.reduce((s, c, i) => s + (correct[i] ? c : 0), 0), G.firstN);
-      const after = pct(counts.reduce((s, c, i) => s + (correct[i] ? c : 0), 0), answers.length);
+      const before = multi ? pct(G.firstOk || 0, G.firstN) : pct(G.first.reduce((s, c, i) => s + (correct[i] ? c : 0), 0), G.firstN);
+      const after = multi ? pct(answers.filter(a => judge(cur, a.value, G.map)).length, answers.length) : pct(counts.reduce((s, c, i) => s + (correct[i] ? c : 0), 0), answers.length);
       put(main, h('p', { class: 'before-after' }, '💬 ' + t('host.beforeAfter', { a: before, b: after })));
     }
     const exp = explanationBox(cur);
@@ -966,7 +972,7 @@ function renderReveal(main) {
     body = h('div', { class: 'reveal-wrap' + (big ? ' big-exp' : '') },
       cur.image && !big ? h('img', { class: 'qimg small', src: cur.image, alt: '' }) : null,
       h('div', { class: 'reveal-cards' + (exp ? ' with-exp' : '') + (big ? ' big-exp' : '') },
-        tiles(cur, { correct, reveal: true, counts, first: G.round === 2 && G.first ? G.first : null }),
+        tiles(cur, { correct, reveal: true, counts, total: multi ? answers.length : 0, firstTotal: multi ? G.firstN : 0, first: G.round === 2 && G.first ? G.first : null }),
         exp));
   } else if (cur.type === 'short') {
     const groups = {};
@@ -997,7 +1003,7 @@ function renderReveal(main) {
 // Fasiten som tekst til mobilen, slik at den kan vise «Riktig svar: …» til de som svarte feil.
 function correctAnswer(cur) {
   switch (cur.type) {
-    case 'quiz': return { correct: cur.options.filter(o => o.correct).map(o => o.text).join(' / ') };
+    case 'quiz': return { correct: cur.options.filter(o => o.correct).map(o => o.text).join(needsAll(cur) ? ' + ' : ' / ') };
     case 'truefalse': return { tf: !!cur.tf };
     case 'short': return { correct: cur.answers[0] || '' };
     case 'slider': return { correct: cur.correct + (cur.unit ? ' ' + cur.unit : '') };
@@ -1110,7 +1116,7 @@ function renderScoreboard(main) {
   const all = G.teams ? rankedTeams() : ranked();
   // Mulige poeng så langt = toppen av fjellet.
   const possible = quiz.questions.slice(0, G.qi + 1).map((x, i) => qAt(i)).filter(x => SCORED.includes(x.type)).reduce((sum, x) => sum + basePoints(x), 0) || 1;
-  if (CITY) return renderCityBoard(main, all, possible);
+  if (CITY) return renderCityBoard(main, all);
   const scene = h('div', { class: 'trail-scene' }, trailScene(), h('h1', { class: 'scene-title day' }, G.teams ? t('host.teamBoard') : t('host.scoreboard')));
   put(main, scene, h('div', { class: 'hfoot' }, climberBanner(), h('button', { class: 'btn primary big', onclick: next }, t('host.next'))));
 
@@ -1131,7 +1137,7 @@ function renderScoreboard(main) {
   const crowded = top.some((p, i) => i && frac(top[i - 1].score) - frac(p.score) < 0.1);
   const label = p => h('span', { class: 'trail-label' },
     h('b', { style: p.color ? { color: p.color } : null }, p.name),
-    h('span', null, t('play.score', { n: units(p.score) }), p.pts ? h('em', null, ' ' + t('play.points', { n: units(p.pts) })) : null, p.streak > 1 ? ' · ' + t('play.streak', { n: p.streak }) : null));
+    h('span', null, t('play.score', { n: units(p.score) }), p.pts ? h('em', null, ' ' + t('play.points', { n: gainUnits(p.pts) })) : null, p.streak > 1 ? ' · ' + t('play.streak', { n: p.streak }) : null));
   const markers = top.map((p, i) => {
     const endX = parseFloat(at(ends[i]).left);
     // Navnelappen står annenhver gang til høyre og venstre, men aldri utenfor kanten.
@@ -1157,16 +1163,17 @@ function renderScoreboard(main) {
 }
 
 // Metropolis: hver av de åtte beste har sin egen heis opp et tårn i Barcode. Jo flere poeng, jo høyere etasje.
-// Toppetasjen tilsvarer alle mulige poeng så langt, akkurat som toppen av fjellet.
-function renderCityBoard(main, all, possible) {
+// Tårnet har 17 etasjer, og toppetasjen tilsvarer full pott i hele kwestet – så alle klatrer gradvis.
+function renderCityBoard(main, all) {
   const scene = h('div', { class: 'trail-scene city-board' }, cityBoardBackdrop(),
     h('h1', { class: 'scene-title day city-title' }, G.teams ? t('host.teamBoard') : t('host.scoreboard')));
   put(main, scene, h('div', { class: 'hfoot' }, climberBanner(), h('button', { class: 'btn primary big', onclick: next }, t('host.next'))));
   const B0 = 9, TRAVEL = 50; // heisen går fra 9 % til 59 % av høyden (bunnen av heisen)
-  const at = score => B0 + TRAVEL * Math.min(1, Math.max(0, score / possible));
-  // Etasjeskala og toppetasjen
-  [0, 0.25, 0.5, 0.75, 1].forEach(f => scene.append(h('div', { class: 'cb-tick' + (f === 1 ? ' top' : ''), style: { bottom: (B0 + TRAVEL * f) + '%' } },
-    h('span', null, f === 1 ? t('city.topFloor') + ' · ' + t('play.score', { n: units(possible) }) : t('play.score', { n: units(possible * f) })))));
+  const full = maxPoints(quiz) || 1;
+  const at = score => B0 + TRAVEL * Math.min(1, Math.max(0, score / full));
+  // Etasjeskala (1., 5., 9., 13. og 17. etasje) og toppetasjen
+  [1, 5, 9, 13, FLOORS].forEach(fl => scene.append(h('div', { class: 'cb-tick' + (fl === FLOORS ? ' top' : ''), style: { bottom: (B0 + TRAVEL * (fl - 1) / (FLOORS - 1)) + '%' } },
+    h('span', null, fl === FLOORS ? t('city.topFloor') + ' · ' + t('play.score', { n: fl }) : t('play.score', { n: fl })))));
   const top = all.slice(0, 8);
   const slot = 84 / 8;
   const x0 = 13 + (8 - top.length) * slot / 2;
@@ -1179,7 +1186,7 @@ function renderCityBoard(main, all, possible) {
     const car = h('div', { class: 'cb-car' + (p.rank === 1 ? ' lead' : ''), style: { left: (left + slot / 2) + '%', bottom: at(p.score - (p.pts || 0)) + '%' } },
       h('div', { class: 'cb-label' },
         h('b', { style: p.color ? { color: p.color } : null }, p.name),
-        h('span', null, t('play.score', { n: units(p.score) }), p.pts ? h('em', null, ' ' + t('play.points', { n: units(p.pts) })) : null)),
+        h('span', null, t('play.score', { n: units(p.score) }), p.pts ? h('em', null, ' ' + t('play.points', { n: gainUnits(p.pts) })) : null)),
       h('div', { class: 'cb-cab' }, h('span', { class: 'cb-floor' }, units(p.score)), who));
     scene.append(car);
     return { car, to: at(p.score) };
