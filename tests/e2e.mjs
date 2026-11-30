@@ -259,10 +259,12 @@ try {
   await p1.getByText('Finale!').waitFor();
   await waitQ();
   // Ola drar feltene i riktig rekkefølge; Kari sender slik de står (alltid stokket = feil)
+  // Feltene står i den rekkefølgen eleven ser dem (plasseringen styres med CSS, ikke rekkefølgen i siden).
+  const visible = page => page.evaluate(() => [...document.querySelectorAll('.drag-row')].sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).map(r => r.querySelector('.drag-text').textContent));
   const dragTo = async (page, word, slot) => {
     const src = page.locator('.drag-row').filter({ hasText: new RegExp('^\\d' + word + '$') });
     const a = await src.boundingBox();
-    const b = await page.locator('.drag-row').nth(slot).boundingBox();
+    const b = await page.locator('.drag-row').filter({ hasText: new RegExp('^\\d' + (await visible(page))[slot] + '$') }).boundingBox();
     await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
     await page.mouse.down();
     await page.mouse.move(a.x + a.width / 2, b.y + b.height / 2, { steps: 12 });
@@ -271,8 +273,12 @@ try {
   };
   const words = ['Celle', 'Vev', 'Organ', 'Organsystem'];
   for (let k = 0; k < 4; k++) await dragTo(p1, words[k], k);
-  const got = await p1.locator('.drag-text').allTextContents();
+  const got = await visible(p1);
   if (got.join() !== words.join()) throw new Error('Dra og slipp ga feil rekkefølge: ' + got.join());
+  // Når storskjermen sender status på nytt (f.eks. fordi en elev kobler seg til igjen), skal rekkefølgen bli stående.
+  await p2.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await p1.waitForTimeout(1500);
+  if ((await visible(p1)).join() !== words.join()) throw new Error('Rekkefølgen hoppet tilbake etter ny status: ' + (await visible(p1)).join());
   await shot(p1, '20-mobil-rekkefolge');
   await p1.getByRole('button', { name: 'Send' }).click();
   await p2.getByRole('button', { name: 'Send' }).click();
