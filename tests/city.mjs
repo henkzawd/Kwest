@@ -15,6 +15,13 @@ const quiz = JSON.parse(readFileSync(ROOT + 'eksempler/eksempel-kwest.json', 'ut
 quiz.settings = { ...(quiz.settings || {}), theme: 'city' };
 const errors = [];
 const ok = (cond, msg) => { if (!cond) throw new Error(msg); console.log('•', msg); };
+// Regler uten nettleser: «alle riktige» og 17 etasjer.
+const g = await import('../js/game.js');
+const mq = { type: 'quiz', allCorrect: true, options: [{ text: 'a', correct: true }, { text: 'b', correct: true }, { text: 'c', correct: false }] };
+ok(g.judge(mq, [0, 1]) && g.judge(mq, [1, 0]) && !g.judge(mq, [0]) && !g.judge(mq, 0) && !g.judge(mq, [0, 1, 2]) && g.judge({ ...mq, allCorrect: false }, 0), '«Alle riktige» gir bare poeng for nøyaktig de riktige');
+g.applyTheme('city'); g.setFloorScale(1000);
+ok(g.units(0) === 1 && g.units(500) === 9 && g.units(1000) === 17 && g.gainUnits(100) === '1,6', 'Metropolis går fra 1. til 17. etasje');
+g.applyTheme('mountain');
 const browser = await chromium.launch();
 try {
   const ctx = await browser.newContext({ viewport: { width: 1366, height: 820 } });

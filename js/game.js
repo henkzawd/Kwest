@@ -68,9 +68,26 @@ export function applyTheme(name, { css = true } = {}) {
 export function answerStyle(ci) {
   return { '--c': COLORS[ci], '--cf': COLOR_FG[ci], '--ce': COLOR_EDGE[ci] };
 }
-// Poeng vises som høydemeter i Fjell og som etasjer i Metropolis (10 poeng = én etasje, så et fullt riktig svar gir opptil ti etasjer).
+// Poeng vises som høydemeter i Fjell og som etasjer i Metropolis.
+// Metropolis: tårnet har 17 etasjer. Man starter i 1. etasje, og full pott (alt riktig og raskt) gir 17. etasje.
+export const FLOORS = 17;
+let floorMax = 0; // høyeste mulige poengsum i hele kwestet
+export function setFloorScale(maxPoints) { floorMax = Math.max(0, Number(maxPoints) || 0); }
+const floorsOf = points => (floorMax ? (FLOORS - 1) * Math.min(1, Math.max(0, (Number(points) || 0) / floorMax)) : 0);
+// Etasjen eleven er i (helt tall).
 export function units(points) {
-  return THEME === 'city' ? Math.round((Number(points) || 0) / 10) : points;
+  return THEME === 'city' ? Math.floor(1 + floorsOf(points) + 1e-9) : points;
+}
+// Hvor mange etasjer et svar ga (med én desimal, siden ett spørsmål ofte er under én etasje).
+export function gainUnits(points) {
+  if (THEME !== 'city') return points;
+  const en = typeof document !== 'undefined' && document.documentElement.lang === 'en';
+  return floorsOf(points).toLocaleString(en ? 'en' : 'nb', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+}
+// Høyeste mulige poengsum: alle poenggivende spørsmål riktig og med en gang (finalen teller dobbelt).
+export function maxPoints(quiz) {
+  const fi = finaleIndex(quiz);
+  return (quiz?.questions || []).reduce((sum, q, i) => (SCORED.includes(q.type) ? sum + basePoints(i === fi ? { ...q, points: 'double' } : q) : sum), 0);
 }
 
 // Finalen: det siste spørsmålet som gir poeng teller dobbelt når læreren har slått det på.
@@ -247,6 +264,7 @@ export function normalizeQuestion(r) {
     while (q.items.length < 2) q.items.push('');
   }
   if (r.discuss && DISCUSS_TYPES.includes(type)) q.discuss = true;
+  if (type === 'quiz' && (r.allCorrect || r.requireAll)) q.allCorrect = true;
   if (type === 'info' || type === 'scoreboard') { q.time = 0; q.points = 'none'; }
   if (type === 'poll' || type === 'wordcloud') q.points = 'none';
   return q;
@@ -317,11 +335,25 @@ export function isShortCorrect(q, value) {
 }
 
 // value er det spilleren sendte; map er visningsrekkefølgen (vist indeks -> original indeks).
+// Flervalg med flere riktige der læreren krever «alle riktige»: eleven velger flere alternativer
+// og får bare poeng når valget er nøyaktig de riktige (verken flere eller færre).
+export function needsAll(q) {
+  return q?.type === 'quiz' && !!q.allCorrect && (q.options || []).filter(o => o.correct).length >= 2;
+}
+// Om ett alternativ (visningsindeks d) er riktig – brukes til å merke fasit på svarkortene.
+export function optionCorrect(q, d, map) {
+  return !!q.options?.[map ? map[d] : d]?.correct;
+}
+
 export function judge(q, value, map) {
   switch (q.type) {
     case 'quiz': {
-      const i = map ? map[value] : value;
-      return !!q.options[i]?.correct;
+      if (Array.isArray(value)) {
+        const picked = new Set(value.map(d => (map ? map[d] : d)));
+        return picked.size > 0 && q.options.every((o, i) => !!o.correct === picked.has(i));
+      }
+      if (needsAll(q)) return false; // ett enkelt valg holder ikke når alle riktige kreves
+      return optionCorrect(q, value, map);
     }
     case 'truefalse': return (value === 0) === !!q.tf;
     case 'short': return isShortCorrect(q, value);

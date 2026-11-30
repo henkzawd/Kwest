@@ -607,7 +607,7 @@ function drawEditor() {
       E.readonly ? h('button', { class: 'btn ghost', onclick: () => copyQuiz({ id: E.id }) }, t('list.copy')) : null,
       E.readonly ? null : h('button', { class: 'btn ghost', title: t('hw.help'), onclick: () => homeworkDialog(E.id) }, '🏠 ' + t('hw.button')),
       E.id ? h('a', { class: 'btn ghost', title: t('sum.help'), href: '#/resultater/' + E.id }, '📊 ' + t('sum.button')) : null,
-      h('button', { class: 'btn ghost', title: t('test.help'), onclick: () => startGame(true) }, '🧪 ' + t('test.button')),
+      testButton(),
       startBtn),
     E.readonly ? h('p', { class: 'notice' }, t('ed.readonly', { name: E.ownerName || '?' })) : null,
     h('div', { class: 'ed-body' },
@@ -852,7 +852,12 @@ function typeEditor(q, ro, rerender) {
         const del = !ro && q.options.length > 2 ? h('button', { class: 'opt-del', title: t('common.delete'), onclick: () => { q.options.splice(i, 1); rerender(); } }, '✕') : null;
         return optionTile(i, q.type, inp, [mark, del]);
       }));
-      return h('div', null, grid, !ro && q.options.length < 4 ? h('button', { class: 'btn ghost small', onclick: () => { q.options.push(q.type === 'quiz' ? { text: '', correct: false } : { text: '' }); rerender(); } }, '+ ' + t('ed.option', { n: q.options.length + 1 })) : null);
+      // Flere riktige: læreren kan kreve at eleven velger alle de riktige for å få poeng.
+      const multi = q.type === 'quiz' && q.options.filter(o => o.correct).length >= 2
+        ? h('label', { class: 'check top all-correct' }, h('input', { type: 'checkbox', checked: !!q.allCorrect, disabled: ro, onchange: e => { if (e.target.checked) q.allCorrect = true; else delete q.allCorrect; changed(); } }),
+          h('span', null, h('b', null, t('ed.allCorrect')), h('small', { class: 'muted block' }, t('ed.allCorrectHelp'))))
+        : null;
+      return h('div', null, grid, multi, !ro && q.options.length < 4 ? h('button', { class: 'btn ghost small', onclick: () => { q.options.push(q.type === 'quiz' ? { text: '', correct: false } : { text: '' }); rerender(); } }, '+ ' + t('ed.option', { n: q.options.length + 1 })) : null);
     }
     case 'truefalse':
       return h('div', null, h('p', { class: 'muted' }, t('ed.correctIs')), h('div', { class: 'opts' },
@@ -1145,7 +1150,26 @@ function settingsDialog() {
   desc.addEventListener('input', () => { q.description = desc.value; changed(); });
 }
 
-async function startGame(test = false) {
+// Prøvekjør-knappen, med en liten pil til høyre for å prøvekjøre fra spørsmålet som er valgt i listen.
+function testButton() {
+  const menu = h('div', { class: 'split-menu', hidden: true },
+    h('button', { class: 'split-item', type: 'button', onclick: () => { menu.hidden = true; startGame(true, E.sel); } },
+      '▶ ' + t('test.fromHere', { n: (E.sel || 0) + 1 })));
+  const close = e => { if (!wrap.contains(e.target)) { menu.hidden = true; document.removeEventListener('click', close); } };
+  const wrap = h('div', { class: 'split-btn' },
+    h('button', { class: 'btn ghost split-main', title: t('test.help'), onclick: () => startGame(true) }, '🧪 ' + t('test.button')),
+    h('button', { class: 'btn ghost split-arrow', type: 'button', title: t('test.more'), 'aria-label': t('test.more'), 'aria-haspopup': 'menu',
+      onclick: () => {
+        menu.firstChild.textContent = '▶ ' + t('test.fromHere', { n: (E.sel || 0) + 1 });
+        menu.hidden = !menu.hidden;
+        if (!menu.hidden) setTimeout(() => document.addEventListener('click', close), 0);
+      } }, '▾'),
+    menu);
+  return wrap;
+}
+
+// from: spørsmålsnummer (fra 0) prøvekjøringen skal starte på.
+async function startGame(test = false, from = 0) {
   const issues = validateQuiz(E.quiz);
   if (issues.length) {
     modal(t('ed.issues'), h('ul', { class: 'issue-list' }, issues.map(x => h('li', null, h('button', { class: 'link', onclick: () => {
@@ -1155,7 +1179,7 @@ async function startGame(test = false) {
     return;
   }
   if (!E.readonly) { E.dirty = E.dirty || !E.id; await saveNow(); }
-  if (E.id) location.href = 'host.html?id=' + E.id + (test ? '&test=1' : '');
+  if (E.id) location.href = 'host.html?id=' + E.id + (test ? '&test=1' + (from > 0 ? '&fra=' + (from + 1) : '') : '');
 }
 
 // ---------- Brukere (bare administrator) ----------

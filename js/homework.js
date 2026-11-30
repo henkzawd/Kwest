@@ -3,7 +3,7 @@
 import { h, shuffle } from './util.js';
 import { t, useTheme } from './i18n.js';
 import { backend } from './backend.js';
-import { SCORED, playable, judge, basePoints, themeOf } from './game.js';
+import { SCORED, playable, judge, basePoints, themeOf, needsAll, setFloorScale, maxPoints } from './game.js';
 import { exclamationSvg, questionSvg } from './logo.js';
 
 let ui = null;
@@ -20,6 +20,7 @@ export async function startHomework(code, helpers) {
   H.title = a.title || 'Kwest';
   H.settings = a.data?.settings || {};
   useTheme(themeOf(H.settings)); // samme svarfarger som i klasserommet
+  setFloorScale(maxPoints({ settings: H.settings, questions: a.data?.questions || [] }));
   H.questions = (a.data?.questions || []).map(playable);
   H.answers = H.questions.map(() => null);
   H.nScored = H.questions.filter(q => SCORED.includes(q.type)).length;
@@ -81,7 +82,7 @@ function infoView(q) {
 }
 
 function questionView(q, map, labels) {
-  const pq = { type: q.type, labels, maxWords: q.maxWords, min: q.min, max: q.max, step: q.step, unit: q.unit };
+  const pq = { type: q.type, multi: needsAll(q) || undefined, labels, maxWords: q.maxWords, min: q.min, max: q.max, step: q.step, unit: q.unit };
   let done = false;
   const send = value => {
     if (done) return;
@@ -94,7 +95,7 @@ function questionView(q, map, labels) {
 // Svaret som lesbar tekst (til lærerens oversikt).
 function answerText(q, map, v) {
   switch (q.type) {
-    case 'quiz': case 'poll': return q.options[map ? map[v] : v]?.text ?? '';
+    case 'quiz': case 'poll': return [].concat(v).map(d => q.options[map ? map[d] : d]?.text ?? '').join(' + ');
     case 'truefalse': return v === 0 ? t('ed.true') : t('ed.false');
     case 'order': return Array.isArray(v) ? v.map(d => q.items[map[d]]).join(' > ') : '';
     case 'wordcloud': return Array.isArray(v) ? v.join(', ') : String(v);
@@ -116,7 +117,7 @@ function answered(q, map, value) {
 
 function correctText(q) {
   switch (q.type) {
-    case 'quiz': return q.options.filter(o => o.correct).map(o => o.text).join(' / ');
+    case 'quiz': return q.options.filter(o => o.correct).map(o => o.text).join(needsAll(q) ? ' + ' : ' / ');
     case 'truefalse': return q.tf ? t('ed.true') : t('ed.false');
     case 'short': return q.answers[0] || '';
     case 'slider': return q.correct + (q.unit ? ' ' + q.unit : '');

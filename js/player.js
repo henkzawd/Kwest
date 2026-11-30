@@ -3,7 +3,7 @@ import { h, svg, clear, uid, qs, baseUrl, zoomImage } from './util.js';
 import { t, langButton, useTheme } from './i18n.js';
 import { backend } from './backend.js';
 import { feedbackDialog } from './feedback.js';
-import { SHAPES, TEAM_COLORS, REACTIONS, colorIndex, answerStyle, units, THEMES } from './game.js';
+import { SHAPES, TEAM_COLORS, REACTIONS, colorIndex, answerStyle, units, gainUnits, setFloorScale, THEMES } from './game.js';
 import { wordmark, questionSvg, exclamationSvg, landscape, setFavicon } from './logo.js';
 import { hikerSvg } from './hikers.js';
 import { citizenSvg } from './city.js';
@@ -136,8 +136,9 @@ function message(title, sub, opts = {}) {
 // Diskuter med sidemannen: vis hva eleven svarte, men ikke fasit.
 function discussView(st) {
   const labels = st.q?.type === 'truefalse' ? [t('ed.true'), t('ed.false')] : st.q?.labels;
-  const mine = typeof S.myAnswer === 'number' && S.answered === st.qi + ':1' ? labels?.[S.myAnswer] : null;
-  const ci = mine !== null && mine !== undefined ? colorIndex(st.q.type, S.myAnswer) : null;
+  const own = S.answered === st.qi + ':1' ? [].concat(S.myAnswer).filter(v => typeof v === 'number') : [];
+  const mine = own.length ? own.map(v => labels?.[v]).filter(Boolean).join(' + ') || null : null;
+  const ci = mine ? colorIndex(st.q.type, own[0]) : null;
   message(() => t('play.discuss'), () => t('play.discussText'), {
     icon: h('div', { class: 'big-mark' }, '💬'),
     extra: mine ? h('div', { class: 'my-answer', style: answerStyle(ci) }, h('small', null, t('play.youAnswered')), h('b', null, mine)) : null,
@@ -235,6 +236,7 @@ function onState(st) {
   // Temaet følger storskjermen. Bytter det, tegnes alt på nytt (også reaksjonsknappene).
   const th = THEMES.includes(st.th) ? st.th : 'mountain';
   if (th !== theme) { theme = useTheme(th); R.queue = emptyQueue(); S.state = null; }
+  if (st.fl) setFloorScale(st.fl);
   // Samme lobby-status på nytt (fordi andre ble med) – ikke tegn skjermen på nytt.
   if (st.phase === 'lobby' && S.state?.phase === 'lobby' && S.view === lobby && st.rx === S.state.rx
     && st.teams?.of?.[S.id] === S.state.teams?.of?.[S.id] && !!st.teams === !!S.state.teams) { S.state = st; return; }
@@ -293,6 +295,7 @@ function answerBody(q, sendAnswer) {
   let body;
   if (q.type === 'quiz' || q.type === 'poll' || q.type === 'truefalse') {
     const labels = q.type === 'truefalse' ? [t('ed.true'), t('ed.false')] : q.labels;
+    if (q.multi) return multiBody(q, labels, sendAnswer);
     body = h('div', { class: 'pgrid n' + labels.length },
       labels.map((label, i) => h('button', {
         class: 'pbtn', style: answerStyle(colorIndex(q.type, i)),
@@ -325,6 +328,26 @@ function answerBody(q, sendAnswer) {
     body = dragList(q, sendAnswer);
   }
   return body;
+}
+
+// «Alle riktige»: eleven trykker på alle alternativene som er riktige, og sender til slutt.
+function multiBody(q, labels, sendAnswer) {
+  const picked = new Set();
+  const send = h('button', { class: 'btn primary huge', disabled: true, onclick: () => { if (picked.size) sendAnswer([...picked].sort((a, b) => a - b)); } }, t('play.send'));
+  const grid = h('div', { class: 'pgrid multi n' + labels.length },
+    labels.map((label, i) => {
+      const btn = h('button', {
+        class: 'pbtn', type: 'button', 'aria-pressed': 'false', style: answerStyle(colorIndex(q.type, i)),
+        onclick: () => {
+          picked.has(i) ? picked.delete(i) : picked.add(i);
+          btn.classList.toggle('on', picked.has(i));
+          btn.setAttribute('aria-pressed', String(picked.has(i)));
+          send.disabled = !picked.size;
+        },
+      }, h('span', { class: 'shape' }, svg(SHAPES[colorIndex(q.type, i)])), h('span', { class: 'pbtn-text', style: { fontSize: fitSize(label) } }, label), h('span', { class: 'pbtn-check', 'aria-hidden': 'true' }, '✓'));
+      return btn;
+    }));
+  return h('div', { class: 'multi-wrap' }, h('p', { class: 'multi-hint' }, t('play.pickAll')), grid, send);
 }
 
 // Rekkefølge: eleven drar feltene opp og ned. Plassnummeret (1 = øverst = først) står i hjørnet.
@@ -419,7 +442,7 @@ export function resultCard({ ok, answered = true, pts = 0, streak = 0, correct =
   if (ok === null) return h('div', { class: 'result neutral' }, h('h1', null, answered ? t('play.thanks') : t('play.lookScreen')));
   return h('div', { class: 'result ' + (ok ? 'good' : 'bad') + (hasExp ? ' compact' : '') },
     h('span', { class: 'ribbon' + (ok ? '' : ' slate') }, ok ? t('play.correct') : answered ? t('play.wrong') : t('play.noAnswer')),
-    ok && pts ? h('div', { class: 'result-gain' }, t('play.points', { n: units(pts) }), h('small', null, t('play.altitude'))) : null,
+    ok && pts ? h('div', { class: 'result-gain' }, t('play.points', { n: gainUnits(pts) }), h('small', null, t('play.altitude'))) : null,
     !ok && correct ? h('p', { class: 'result-correct' }, t('play.correctWas'), ' ', h('b', null, correct)) : null,
     (ok && streak > 1) || climb ? h('div', { class: 'result-chips' },
       ok && streak > 1 ? h('span', null, t('play.streak', { n: streak }) + (streak >= 5 ? '!' : '')) : null,
