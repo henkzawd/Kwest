@@ -65,7 +65,6 @@ try {
   await teacher.locator('.type-item').filter({ hasText: 'Ordsky' }).click();
   await teacher.getByRole('button', { name: '+ Legg til' }).click();
   await teacher.locator('.type-item').filter({ hasText: 'Poengtavle' }).click();
-  await teacher.getByText('Poengtavlen vises nå bare der du legger den inn').waitFor();
   await teacher.locator('.board-slide').waitFor();
   await teacher.waitForTimeout(1500);
   await teacher.getByRole('button', { name: /Innstillinger/ }).click();

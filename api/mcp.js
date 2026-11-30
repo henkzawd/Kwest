@@ -117,7 +117,7 @@ const QUESTION_SCHEMA = {
 const SETTINGS_SCHEMA = {
   type: 'object', description: 'Game settings.',
   properties: {
-    leaderboard: { type: 'boolean', description: 'Show the leaderboard between questions (default true).' },
+    leaderboard: { type: 'boolean', description: 'Show the leaderboard automatically after every question (default false).' },
     shuffle: { type: 'boolean', description: 'Shuffle answer options (default false).' },
     finale: { type: 'boolean', description: 'The last scored question counts double (default false).' },
     anonymous: { type: 'boolean', description: 'Students get random animal names instead of the names they type (default false). Only change if the teacher asks.' },
@@ -225,7 +225,7 @@ function cleanQuestions(list) {
 }
 
 const cleanSettings = (s, base = {}) => ({
-  leaderboard: s?.leaderboard ?? base.leaderboard ?? true,
+  leaderboard: !!(s?.leaderboard ?? base.leaderboard ?? false),
   shuffle: !!(s?.shuffle ?? base.shuffle),
   finale: !!(s?.finale ?? base.finale),
   anonymous: !!(s?.anonymous ?? base.anonymous),
