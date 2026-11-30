@@ -844,3 +844,6 @@ body.theme-city :is(.exp-box, .exp-panel) b { color: #007272; }
 .sunset.tram-run .tram > svg { display: block; width: 100%; height: 100%; }
 body.theme-city .sunset.tram-run .sun { left: 53.8%; top: 28%; width: 13.1%; height: 25%; aspect-ratio: auto; border-radius: 2px; transform: none; transition: none;
   background: transparent; box-shadow: none; color: #A5E1D2; text-shadow: 0 0 6px rgba(127, 227, 196, .8); font-family: ui-monospace, "Consolas", monospace; font-size: clamp(.85rem, 2.1vh, 1.3rem); line-height: 1; }
+
+/* Reaksjoner med to tegn (🤜🤛) skal alltid stå side om side, aldri over hverandre */
+.react-btn, .react-pop, .react-float { white-space: nowrap; }
