@@ -106,7 +106,7 @@ const saved = rows[0];
 assert.equal(saved.owner, users['tok-anna'].id);
 assert.equal(saved.question_count, 7);
 assert.equal(saved.data.settings.finale, true);
-assert.equal(saved.data.settings.leaderboard, true);
+assert.equal(saved.data.settings.leaderboard, false);
 assert.equal(saved.data.questions[0].points, 'double');
 assert.equal(saved.data.questions[1].tf, false);
 assert.equal(saved.data.questions[2].correct, 3);
@@ -144,7 +144,7 @@ assert.ok(!r.isError, r.content[0].text);
 assert.equal(saved.title, 'Antibiotika 2');
 assert.equal(saved.question_count, 7);
 assert.equal(saved.data.questions[0].text, 'Hvilket middel er et betalaktam-antibiotikum?');
-assert.deepEqual(saved.data.settings, { leaderboard: true, shuffle: true, finale: true, anonymous: false, readTime: 10, soundtrack: 'whiteTiger', theme: 'mountain' });
+assert.deepEqual(saved.data.settings, { leaderboard: false, shuffle: true, finale: true, anonymous: false, readTime: 10, soundtrack: 'whiteTiger', theme: 'mountain' });
 step('Claude kan finne, lese, utvide og endre kwestet');
 
 // 5. En kollega kan se, men ikke endre
