@@ -2,7 +2,7 @@
 import { h, svg, clear, qs, makePin, shuffle, baseUrl, normText, confirmBox, toast, zoomImage } from './util.js';
 import { t, langButton, useTheme } from './i18n.js';
 import { backend } from './backend.js';
-import { SHAPES, CLOUD_COLORS, SCORED, DISCUSS_TYPES, TEAM_COLORS, REACTIONS, answerStyle, themeOf, units, finaleIndex, colorIndex, playable, judge, speedPoints, basePoints, readTime, soundtrack } from './game.js';
+import { SHAPES, CLOUD_COLORS, SCORED, DISCUSS_TYPES, TEAM_COLORS, REACTIONS, answerStyle, themeOf, units, finaleIndex, colorIndex, playable, judge, speedPoints, basePoints, readTime, musicFor } from './game.js';
 import { icon } from './icons.js';
 import { wordmark, exclamationSvg, questionSvg, setFavicon, peakPennant } from './logo.js';
 import { hikerSvg, hash } from './hikers.js';
@@ -74,7 +74,7 @@ async function init() {
     return center(exclamationSvg(80), t('host.notFound'), h('a', { class: 'btn', href: 'studio.html' }, t('host.back')));
   }
   if (!quiz.questions?.length) return center(exclamationSvg(80), t('host.notFound'));
-  sound.use(soundtrack(quiz.settings));
+  sound.use(musicFor(quiz.settings));
   CITY = useTheme(themeOf(quiz.settings)) === 'city';
 
   let restored = false;
@@ -426,7 +426,7 @@ function startTicker() {
   tick = setInterval(() => {
     const left = G.qStart + q().time * 1000 - Date.now();
     // Musikken går fortere når tiden renner ut, og de siste sekundene tikker.
-    sound.tension(1 - Math.max(0, left) / Math.max(1, q().time * 1000));
+    sound.tension(1 - Math.max(0, left) / Math.max(1, q().time * 1000), Math.max(0, left) / 1000);
     const secs = Math.ceil(left / 1000);
     if (secs >= 1 && secs <= 5 && secs !== lastTick && q().time > 5) { lastTick = secs; sound.sfx('tick', { last: secs === 1 }); }
     const el = document.querySelector('.sun');

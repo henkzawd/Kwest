@@ -108,10 +108,18 @@ export function readTime(settings) {
 }
 
 // Lydspor: musikken på storskjermen. Nye lydspor legges også inn i js/music.js; «none» = bare lydeffekter.
-export const SOUNDTRACKS = ['whiteTiger', 'jotunheimen', 'none'];
-export const DEFAULT_SOUNDTRACK = 'whiteTiger';
+// «auto» (standard) følger temaet: Jotunheimen til Fjell, Nordlys over Barcode til Metropolis.
+// «whiteTiger» var standardverdien før «auto» fantes (ingen valgte den med vilje), så den leses som «auto».
+export const SOUNDTRACKS = ['auto', 'temple', 'jotunheimen', 'nordlys', 'none'];
+export const DEFAULT_SOUNDTRACK = 'auto';
 export function soundtrack(settings) {
-  return SOUNDTRACKS.includes(settings?.soundtrack) ? settings.soundtrack : DEFAULT_SOUNDTRACK;
+  const v = settings?.soundtrack;
+  return SOUNDTRACKS.includes(v) ? v : DEFAULT_SOUNDTRACK;
+}
+// Lydsporet som faktisk spilles.
+export function musicFor(settings) {
+  const v = soundtrack(settings);
+  return v === 'auto' ? (themeOf(settings) === 'city' ? 'nordlys' : 'jotunheimen') : v;
 }
 
 export function emptyQuiz() {
