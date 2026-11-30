@@ -127,7 +127,7 @@ export function readTime(settings) {
 // Lydspor: musikken på storskjermen. Nye lydspor legges også inn i js/music.js; «none» = bare lydeffekter.
 // «auto» (standard) følger temaet: Jotunheimen til Fjell, Nordlys over Barcode til Metropolis.
 // «whiteTiger» var standardverdien før «auto» fantes (ingen valgte den med vilje), så den leses som «auto».
-export const SOUNDTRACKS = ['auto', 'temple', 'jotunheimen', 'nordlys', 'none'];
+export const SOUNDTRACKS = ['auto', 'temple', 'jotunheimen', 'nordlys', 'julekos', 'none']; // «julekos» velges bare manuelt (sesong)
 export const DEFAULT_SOUNDTRACK = 'auto';
 export function soundtrack(settings) {
   const v = settings?.soundtrack;
