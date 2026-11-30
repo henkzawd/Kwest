@@ -858,3 +858,11 @@ body.theme-city .sunset.tram-run .sun { left: 53.8%; top: 28%; width: 13.1%; hei
 .pgrid.multi .pbtn:active { transform: scale(.97); background: color-mix(in srgb, var(--c) 16%, #fff); color: var(--ink); }
 .all-correct { margin-top: 10px; }
 .multi-note { margin: -6px 0 0; font-weight: 700; font-size: clamp(1rem, 1.6vw, 1.35rem); color: var(--gold-2); }
+/* Prøvekjør med en liten pil for flere valg */
+.split-btn { position: relative; display: inline-flex; }
+.split-btn .split-main { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.split-btn .split-arrow { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left-width: 0; padding-left: .6em; padding-right: .6em; }
+.split-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); padding: 6px; min-width: 260px; }
+.split-menu[hidden] { display: none; }
+.split-item { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 10px 12px; border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.split-item:hover, .split-item:focus-visible { background: var(--gold-soft); }

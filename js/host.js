@@ -14,7 +14,9 @@ const app = document.getElementById('app');
 const quizId = qs('id');
 // Prøvekjøring: fem testelever svarer tilfeldig, ingen kan bli med og ingenting sendes ut.
 const TEST = qs('test') === '1';
-const STORE = (TEST ? 'kwest-test-' : 'kwest-host-') + quizId;
+// Prøvekjøring fra et valgt spørsmål (&fra=5 = start på spørsmål 5).
+const FROM = TEST ? Math.max(0, (parseInt(qs('fra'), 10) || 1) - 1) : 0;
+const STORE = (TEST ? 'kwest-test-' + (FROM ? FROM + '-' : '') : 'kwest-host-') + quizId;
 const BOTS = ['Bot Bjørn', 'Bot Berit', 'Bot Bendik', 'Bot Bodil', 'Bot Brage'];
 const REVOTE_INTRO_MS = 3000; // ny stemmerunde: spørsmålet er allerede lest
 
@@ -327,7 +329,7 @@ function statePayload() {
 
 // ---------- Gangen i spillet ----------
 function next() {
-  if (G.phase === 'lobby') return goTo(0);
+  if (G.phase === 'lobby') return goTo(Math.min(FROM, total() - 1));
   if (G.phase === 'question') return reveal();
   if (G.phase === 'discuss') return revote();
   const last = G.qi >= total() - 1;

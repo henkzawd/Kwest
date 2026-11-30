@@ -607,7 +607,7 @@ function drawEditor() {
       E.readonly ? h('button', { class: 'btn ghost', onclick: () => copyQuiz({ id: E.id }) }, t('list.copy')) : null,
       E.readonly ? null : h('button', { class: 'btn ghost', title: t('hw.help'), onclick: () => homeworkDialog(E.id) }, '🏠 ' + t('hw.button')),
       E.id ? h('a', { class: 'btn ghost', title: t('sum.help'), href: '#/resultater/' + E.id }, '📊 ' + t('sum.button')) : null,
-      h('button', { class: 'btn ghost', title: t('test.help'), onclick: () => startGame(true) }, '🧪 ' + t('test.button')),
+      testButton(),
       startBtn),
     E.readonly ? h('p', { class: 'notice' }, t('ed.readonly', { name: E.ownerName || '?' })) : null,
     h('div', { class: 'ed-body' },
@@ -1150,7 +1150,26 @@ function settingsDialog() {
   desc.addEventListener('input', () => { q.description = desc.value; changed(); });
 }
 
-async function startGame(test = false) {
+// Prøvekjør-knappen, med en liten pil til høyre for å prøvekjøre fra spørsmålet som er valgt i listen.
+function testButton() {
+  const menu = h('div', { class: 'split-menu', hidden: true },
+    h('button', { class: 'split-item', type: 'button', onclick: () => { menu.hidden = true; startGame(true, E.sel); } },
+      '▶ ' + t('test.fromHere', { n: (E.sel || 0) + 1 })));
+  const close = e => { if (!wrap.contains(e.target)) { menu.hidden = true; document.removeEventListener('click', close); } };
+  const wrap = h('div', { class: 'split-btn' },
+    h('button', { class: 'btn ghost split-main', title: t('test.help'), onclick: () => startGame(true) }, '🧪 ' + t('test.button')),
+    h('button', { class: 'btn ghost split-arrow', type: 'button', title: t('test.more'), 'aria-label': t('test.more'), 'aria-haspopup': 'menu',
+      onclick: () => {
+        menu.firstChild.textContent = '▶ ' + t('test.fromHere', { n: (E.sel || 0) + 1 });
+        menu.hidden = !menu.hidden;
+        if (!menu.hidden) setTimeout(() => document.addEventListener('click', close), 0);
+      } }, '▾'),
+    menu);
+  return wrap;
+}
+
+// from: spørsmålsnummer (fra 0) prøvekjøringen skal starte på.
+async function startGame(test = false, from = 0) {
   const issues = validateQuiz(E.quiz);
   if (issues.length) {
     modal(t('ed.issues'), h('ul', { class: 'issue-list' }, issues.map(x => h('li', null, h('button', { class: 'link', onclick: () => {
@@ -1160,7 +1179,7 @@ async function startGame(test = false) {
     return;
   }
   if (!E.readonly) { E.dirty = E.dirty || !E.id; await saveNow(); }
-  if (E.id) location.href = 'host.html?id=' + E.id + (test ? '&test=1' : '');
+  if (E.id) location.href = 'host.html?id=' + E.id + (test ? '&test=1' + (from > 0 ? '&fra=' + (from + 1) : '') : '');
 }
 
 // ---------- Brukere (bare administrator) ----------
