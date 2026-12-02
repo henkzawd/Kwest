@@ -34,6 +34,21 @@ export function svg(markup) {
   return t.content.firstElementChild;
 }
 
+// Animert banner for spørsmål som gir dobbelt poeng (storskjerm og mobil). Fargene følger temaet.
+export function doubleBanner(text, sub, cls = '') {
+  return h('div', { class: 'x2-banner ' + cls, role: 'status' },
+    h('span', { class: 'x2-badge', 'aria-hidden': 'true' }, '×2'),
+    h('span', { class: 'x2-text' }, h('b', null, text), sub ? h('small', null, sub) : null),
+    h('span', { class: 'x2-spark s1', 'aria-hidden': 'true' }, '✦'),
+    h('span', { class: 'x2-spark s2', 'aria-hidden': 'true' }, '✦'),
+    h('span', { class: 'x2-spark s3', 'aria-hidden': 'true' }, '✦'));
+}
+
+// Liten merkelapp «×2» som står ved spørsmålet hele tiden det er dobbelt poeng.
+export function doubleTag(text) {
+  return h('span', { class: 'x2-tag' }, h('b', null, '×2'), ' ' + text);
+}
+
 export function clear(el) { el.replaceChildren(); return el; }
 
 export function uid(len = 12) {

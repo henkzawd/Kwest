@@ -255,9 +255,12 @@ try {
   await host.getByRole('button', { name: 'Neste' }).click();
 
   // 7: rekkefølge (finalen – siste spørsmål med poeng)
-  await host.locator('.intro-badge.finale').waitFor();
+  await host.locator('.x2-banner.finale').waitFor();
   await p1.getByText('Finale!').waitFor();
+  await p1.locator('.x2-banner').waitFor();
   await waitQ();
+  await host.locator('.qhead .x2-tag').waitFor(); // dobbelpoeng-merket står ved spørsmålet hele tiden
+  await p1.locator('.pq-head .x2-tag').waitFor();
   // Ola drar feltene i riktig rekkefølge; Kari sender slik de står (alltid stokket = feil)
   // Feltene står i den rekkefølgen eleven ser dem (plasseringen styres med CSS, ikke rekkefølgen i siden).
   const visible = page => page.evaluate(() => [...document.querySelectorAll('.drag-row')].sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).map(r => r.querySelector('.drag-text').textContent));

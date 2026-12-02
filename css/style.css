@@ -660,6 +660,40 @@ select { cursor: pointer; }
 
 /* ---------- Diskusjon, finale og klatrer ---------- */
 .intro-badge { background: var(--ink); color: #fff; border-radius: 999px; padding: .35em 1.2em; font-weight: 800; font-size: 1.4rem; animation: pop .4s ease; }
+/* Dobbelpoeng: et stort, animert banner før spørsmålet og en liten merkelapp mens det pågår. */
+.x2-banner { --x2a: var(--gold-hi); --x2b: #FFA41F; --x2c: var(--gold-2); --x2ink: var(--brown); --x2badge: #fff;
+  position: relative; display: inline-flex; align-items: center; gap: .7em; padding: .35em 1.6em .35em .45em; overflow: hidden;
+  background: linear-gradient(100deg, var(--x2a), var(--x2b) 55%, var(--x2c)); color: var(--x2ink);
+  border-radius: 999px; box-shadow: 0 8px 28px rgba(240, 138, 20, .45), inset 0 -4px 0 rgba(0, 0, 0, .12);
+  font-size: 2.1rem; animation: x2-in .7s cubic-bezier(.2, 1.6, .4, 1) both, x2-glow 1.4s ease-in-out .7s infinite alternate; }
+.x2-banner::after { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, .7) 50%, transparent 70%); transform: translateX(-120%); animation: x2-shine 2.2s ease-in-out .6s infinite; pointer-events: none; }
+.x2-badge { display: grid; place-items: center; width: 2.1em; height: 2.1em; border-radius: 50%; background: var(--x2badge); color: var(--x2c); font-family: var(--display); font-size: 1.15em; line-height: 1; box-shadow: 0 3px 10px rgba(0, 0, 0, .18); animation: x2-beat 1s ease-in-out .7s infinite; }
+.x2-text { display: flex; flex-direction: column; align-items: flex-start; text-align: left; line-height: 1.1; }
+.x2-text b { font-family: var(--display); font-weight: 400; letter-spacing: .03em; text-transform: uppercase; }
+.x2-text small { font-size: .5em; font-weight: 700; opacity: .85; }
+.x2-spark { position: absolute; color: #fff; font-size: .7em; opacity: 0; animation: x2-spark 1.8s ease-in-out infinite; pointer-events: none; }
+.x2-spark.s1 { top: 8%; right: 6%; }
+.x2-spark.s2 { bottom: 6%; right: 22%; animation-delay: .6s; }
+.x2-spark.s3 { top: 12%; left: 42%; animation-delay: 1.2s; }
+.x2-banner.finale { --x2b: var(--gold-2); --x2c: var(--bad); }
+.intro.x2 .intro-mark svg { animation: x2-beat 1s ease-in-out infinite; }
+.qhead-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.x2-tag { display: inline-flex; align-items: center; gap: .35em; background: linear-gradient(100deg, var(--gold-hi), var(--gold-2)); color: var(--brown); border-radius: 999px; padding: .15em .8em .15em .3em; font-weight: 800; font-size: 1rem; white-space: nowrap; animation: x2-glow 1.4s ease-in-out infinite alternate; }
+.x2-tag b { background: #fff; color: var(--gold-2); border-radius: 999px; padding: 0 .45em; font-family: var(--display); font-weight: 400; }
+.pq-head .x2-tag { font-size: .85rem; }
+.pmsg .x2-banner { font-size: 1.5rem; margin-bottom: 6px; }
+body.theme-city .x2-banner { --x2a: #4FB7A0; --x2b: #0E8A8A; --x2c: #0B4F6C; --x2ink: #fff; --x2badge: #F2C14E; box-shadow: 0 8px 28px rgba(14, 138, 138, .5), 0 0 22px rgba(165, 225, 210, .45), inset 0 -4px 0 rgba(0, 0, 0, .15); }
+body.theme-city .x2-banner .x2-badge { color: #0B2238; }
+body.theme-city .x2-banner.finale { --x2a: #0E8A8A; --x2b: #0B4F6C; --x2c: #5A2C6E; }
+body.theme-city .x2-spark { color: #F2C14E; }
+body.theme-city .x2-tag { background: linear-gradient(100deg, #0E8A8A, #0B4F6C); color: #fff; }
+body.theme-city .x2-tag b { background: #F2C14E; color: #0B2238; }
+@keyframes x2-in { 0% { transform: scale(.2) rotate(-8deg); opacity: 0; } 60% { transform: scale(1.12) rotate(2deg); opacity: 1; } 100% { transform: none; } }
+@keyframes x2-glow { to { filter: brightness(1.12) saturate(1.15); transform: scale(1.04); } }
+@keyframes x2-shine { 0% { transform: translateX(-120%); } 55%, 100% { transform: translateX(120%); } }
+@keyframes x2-beat { 0%, 100% { transform: scale(1); } 15% { transform: scale(1.18); } 30% { transform: scale(.96); } 45% { transform: scale(1.08); } }
+@keyframes x2-spark { 0%, 100% { opacity: 0; transform: scale(.4) rotate(0); } 50% { opacity: 1; transform: scale(1.3) rotate(90deg); } }
+@media (prefers-reduced-motion: reduce) { .x2-banner, .x2-banner::after, .x2-badge, .x2-spark, .x2-tag, .intro.x2 .intro-mark svg { animation: none; } }
 .intro-badge.finale { background: linear-gradient(90deg, var(--gold-2), var(--bad)); font-size: 1.8rem; }
 .round-tag { background: var(--gold-soft); color: var(--brown); border-radius: 999px; padding: .2em .8em; font-weight: 700; font-size: .9rem; }
 .discuss { text-align: center; padding: 10px 0 0; }

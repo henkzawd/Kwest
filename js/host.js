@@ -1,5 +1,5 @@
 // Storskjermen: læreren starter spillet, viser spørsmål, resultater og pallen.
-import { h, svg, clear, qs, makePin, shuffle, baseUrl, normText, confirmBox, toast, zoomImage } from './util.js';
+import { h, svg, clear, doubleBanner, doubleTag, qs, makePin, shuffle, baseUrl, normText, confirmBox, toast, zoomImage } from './util.js';
 import { t, langButton, useTheme } from './i18n.js';
 import { backend } from './backend.js';
 import { SHAPES, CLOUD_COLORS, SCORED, DISCUSS_TYPES, TEAM_COLORS, REACTIONS, answerStyle, themeOf, units, gainUnits, setFloorScale, maxPoints, FLOORS, needsAll, optionCorrect, finaleIndex, colorIndex, playable, judge, speedPoints, basePoints, readTime, musicFor } from './game.js';
@@ -54,6 +54,7 @@ function qAt(i) {
 }
 function q() { return quiz && G.qi >= 0 ? qAt(G.qi) : null; }
 function isFinale() { return G.qi >= 0 && G.qi === finaleIndex(quiz); }
+function isDouble(cur = q()) { return cur?.points === 'double' && SCORED.includes(cur.type); }
 function canDiscuss(cur) { return DISCUSS_TYPES.includes(cur.type); }
 function teamName(i) { return t('team.' + i); }
 function total() { return quiz.questions.length; }
@@ -294,7 +295,7 @@ function statePayload() {
   if (CITY) { st.th = 'city'; st.fl = maxPoints(quiz); } // mobilene bytter til samme tema og samme etasjeskala
   if (G.teams) st.teams = { n: G.teams, of: G.teamOf };
   const cur = q();
-  const qInfo = () => ({ type: cur.type, multi: needsAll(cur) || undefined, labels: G.labels, maxWords: cur.maxWords, min: cur.min, max: cur.max, step: cur.step, unit: cur.unit, finale: isFinale() || undefined });
+  const qInfo = () => ({ type: cur.type, multi: needsAll(cur) || undefined, labels: G.labels, maxWords: cur.maxWords, min: cur.min, max: cur.max, step: cur.step, unit: cur.unit, finale: isFinale() || undefined, x2: isDouble(cur) || undefined });
   if (G.phase === 'intro' && cur) {
     st.startsIn = Math.max(0, (G.introEnd || 0) - Date.now());
     st.remaining = cur.time * 1000;
@@ -809,14 +810,18 @@ function audioPlayer(cur, autoplay) {
 
 function questionHead(cur, i = G.qi) {
   return h('div', { class: 'qhead' },
-    h('span', { class: 'ribbon' }, t('host.question', { n: i + 1, total: total() })),
+    h('div', { class: 'qhead-row' },
+      h('span', { class: 'ribbon' }, t('host.question', { n: i + 1, total: total() })),
+      isDouble(cur) ? doubleTag(t('host.doubleTag')) : null),
     h('h1', { class: 'qhead-text' + (cur.text.length > 120 ? ' long' : '') }, cur.text));
 }
 
 function renderIntro(main) {
   const cur = q();
-  put(main, h('div', { class: 'intro' + (isFinale() ? ' finale' : '') },
-    G.round === 2 ? h('div', { class: 'intro-badge' }, '💬 ' + t('host.revote')) : isFinale() ? h('div', { class: 'intro-badge finale' }, t('host.finale')) : null,
+  put(main, h('div', { class: 'intro' + (isFinale() ? ' finale' : '') + (isDouble(cur) ? ' x2' : '') },
+    G.round === 2 ? h('div', { class: 'intro-badge' }, '💬 ' + t('host.revote'))
+      : isFinale() ? doubleBanner(t('host.finale'), null, 'finale')
+      : isDouble(cur) ? doubleBanner(t('host.double'), t('host.doubleSub')) : null,
     h('div', { class: 'intro-mark' }, questionSvg(110)),
     h('span', { class: 'ribbon' }, t('host.question', { n: G.qi + 1, total: total() }) + ' · ' + t('type.' + cur.type)),
     h('h1', { class: 'intro-text' }, cur.text),

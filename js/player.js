@@ -1,5 +1,5 @@
 // Elevsiden: bli med med Kwest-kode + navn, og svar på mobilen.
-import { h, svg, clear, uid, qs, baseUrl, zoomImage } from './util.js';
+import { h, svg, clear, doubleBanner, doubleTag, uid, qs, baseUrl, zoomImage } from './util.js';
 import { t, langButton, useTheme } from './i18n.js';
 import { backend } from './backend.js';
 import { feedbackDialog } from './feedback.js';
@@ -255,7 +255,8 @@ function onState(st) {
       // Spørsmålet starter av seg selv når «Gjør deg klar» er ferdig (sparer en melding per spørsmål).
       if (st.q) S.introTimer = setTimeout(() => { if (S.state === st) onState({ ...st, phase: 'question' }); }, st.startsIn || 0);
       if (st.round === 2) return message(() => t('play.revote'), () => t('play.revoteText'), { icon: h('div', { class: 'big-mark pulse' }, '💬') });
-      if (st.q?.finale) return message(() => t('play.finale'), () => t('play.finaleText'), { icon: h('div', { class: 'big-mark pulse' }, questionSvg(110)), cls: 'finale' });
+      if (st.q?.finale) return message(() => t('play.finale'), () => t('play.finaleText'), { icon: doubleBanner(t('play.double'), null, 'finale'), cls: 'finale' });
+      if (st.q?.x2) return message(() => t('play.getReady'), () => t('play.doubleText'), { icon: doubleBanner(t('play.double'), null), cls: 'x2' });
       return message(() => t('play.getReady'), () => t('play.question', { n: st.qi + 1, total: st.total }), { icon: h('div', { class: 'big-mark pulse' }, questionSvg(110)) });
     case 'info': return message(() => t('play.lookScreen'), null, { icon: h('div', { class: 'big-mark' }, questionSvg(90)) });
     case 'question':
@@ -293,7 +294,7 @@ function answerView(st) {
   const tick = () => { timeEl.textContent = Math.max(0, Math.ceil((deadline - Date.now()) / 1000)); };
   tick();
   S.timer = setInterval(tick, 250);
-  frame(h('div', { class: 'answer-wrap' }, h('div', { class: 'pq-head' }, h('span', null, t('play.question', { n: st.qi + 1, total: st.total })), timeEl), body), { bar: true, cls: 'answering' });
+  frame(h('div', { class: 'answer-wrap' }, h('div', { class: 'pq-head' }, h('span', null, t('play.question', { n: st.qi + 1, total: st.total })), st.q?.x2 || st.q?.finale ? doubleTag(t('host.doubleTag')) : null, timeEl), body), { bar: true, cls: 'answering' });
 }
 
 // Det eleven har gjort så langt på spørsmålet (rekkefølge, valg, tekst). Tas vare på hvis skjermen
