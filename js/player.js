@@ -240,6 +240,8 @@ function onState(st) {
   // Samme lobby-status på nytt (fordi andre ble med) – ikke tegn skjermen på nytt.
   if (st.phase === 'lobby' && S.state?.phase === 'lobby' && S.view === lobby && st.rx === S.state.rx
     && st.teams?.of?.[S.id] === S.state.teams?.of?.[S.id] && !!st.teams === !!S.state.teams) { S.state = st; return; }
+  // Samme spørsmål på nytt (f.eks. fordi en annen elev koblet seg til igjen): la eleven jobbe videre uforstyrret.
+  if (st.phase === 'question' && S.state?.phase === 'question' && akey(st) === akey(S.state) && S.view?.answering && S.answered !== akey(st)) { S.state = st; return; }
   const prevQi = S.state?.qi;
   S.state = st;
   if (st.qi !== prevQi && st.phase !== 'reveal') S.myAnswer = null;
@@ -280,9 +282,13 @@ function sent() {
 }
 
 function answerView(st) {
-  S.view = () => answerView(st);
+  const view = () => answerView(st);
+  view.answering = true;
+  S.view = view;
   const body = answerBody(st.q, sendAnswer);
-  const deadline = Date.now() + (st.remaining || 0);
+  // Fristen regnes ut én gang per spørsmål, så den ikke starter på nytt når skjermen tegnes om.
+  if (S.deadlineKey !== akey(st)) { S.deadlineKey = akey(st); S.deadline = Date.now() + (st.remaining || 0); }
+  const deadline = S.deadline;
   const timeEl = h('span', { class: 'ptime' });
   const tick = () => { timeEl.textContent = Math.max(0, Math.ceil((deadline - Date.now()) / 1000)); };
   tick();
@@ -290,24 +296,35 @@ function answerView(st) {
   frame(h('div', { class: 'answer-wrap' }, h('div', { class: 'pq-head' }, h('span', null, t('play.question', { n: st.qi + 1, total: st.total })), timeEl), body), { bar: true, cls: 'answering' });
 }
 
+// Det eleven har gjort så langt på spørsmålet (rekkefølge, valg, tekst). Tas vare på hvis skjermen
+// tegnes på nytt (språkbytte, ny tilkobling), så eleven ikke mister arbeidet sitt.
+let draft = { key: null };
+function draftFor(q) {
+  const key = (S.state?.phase === 'question' ? akey(S.state) : '') + '|' + q.type + '|' + (q.labels || []).join('\u241e');
+  if (draft.key !== key) draft = { key };
+  return draft;
+}
+
 // Svarfeltene for hver spørsmålstype. send(verdi) kalles når eleven svarer (brukes også i hjemmelekse).
 function answerBody(q, sendAnswer) {
+  const D = draftFor(q);
   let body;
   if (q.type === 'quiz' || q.type === 'poll' || q.type === 'truefalse') {
     const labels = q.type === 'truefalse' ? [t('ed.true'), t('ed.false')] : q.labels;
-    if (q.multi) return multiBody(q, labels, sendAnswer);
+    if (q.multi) return multiBody(q, labels, sendAnswer, D);
     body = h('div', { class: 'pgrid n' + labels.length },
       labels.map((label, i) => h('button', {
         class: 'pbtn', style: answerStyle(colorIndex(q.type, i)),
         onclick: () => sendAnswer(i),
       }, h('span', { class: 'shape' }, svg(SHAPES[colorIndex(q.type, i)])), h('span', { class: 'pbtn-text', style: { fontSize: fitSize(label) } }, label))));
   } else if (q.type === 'short') {
-    const inp = h('input', { class: 'big-input', maxlength: '60', autocomplete: 'off', autocapitalize: 'off', placeholder: t('play.typeHere') });
+    const inp = h('input', { class: 'big-input', maxlength: '60', autocomplete: 'off', autocapitalize: 'off', placeholder: t('play.typeHere'), value: D.text || '', oninput: e => { D.text = e.target.value; } });
     body = h('form', { class: 'ptext', onsubmit: e => { e.preventDefault(); if (inp.value.trim()) sendAnswer(inp.value.trim()); } },
       inp, h('button', { class: 'btn primary huge', type: 'submit' }, t('play.send')));
     setTimeout(() => inp.focus(), 50);
   } else if (q.type === 'wordcloud') {
-    const inputs = Array.from({ length: q.maxWords || 1 }, (_, i) => h('input', { class: 'big-input', maxlength: '25', autocomplete: 'off', placeholder: q.maxWords > 1 ? t('play.wordHere', { n: i + 1 }) : t('play.typeHere') }));
+    D.words ||= [];
+    const inputs = Array.from({ length: q.maxWords || 1 }, (_, i) => h('input', { class: 'big-input', maxlength: '25', autocomplete: 'off', placeholder: q.maxWords > 1 ? t('play.wordHere', { n: i + 1 }) : t('play.typeHere'), value: D.words[i] || '', oninput: e => { D.words[i] = e.target.value; } }));
     body = h('form', { class: 'ptext', onsubmit: e => {
       e.preventDefault();
       const words = inputs.map(i => i.value.trim()).filter(Boolean);
@@ -319,25 +336,25 @@ function answerBody(q, sendAnswer) {
     const out = h('div', { class: 'slider-value' });
     const decimals = (String(q.step).split('.')[1] || '').length;
     const show = () => { out.textContent = Number(range.value).toFixed(decimals) + (q.unit ? ' ' + q.unit : ''); };
-    const range = h('input', { type: 'range', class: 'big-range', min: q.min, max: q.max, step: q.step, value: mid, oninput: show });
+    const range = h('input', { type: 'range', class: 'big-range', min: q.min, max: q.max, step: q.step, value: D.slider ?? mid, oninput: () => { D.slider = range.value; show(); } });
     show();
     body = h('div', { class: 'ptext' }, out, range,
       h('div', { class: 'range-ends' }, h('span', null, q.min), h('span', null, q.max)),
       h('button', { class: 'btn primary huge', onclick: () => sendAnswer(Number(range.value)) }, t('play.send')));
   } else if (q.type === 'order') {
-    body = dragList(q, sendAnswer);
+    body = dragList(q, sendAnswer, D);
   }
   return body;
 }
 
 // «Alle riktige»: eleven trykker på alle alternativene som er riktige, og sender til slutt.
-function multiBody(q, labels, sendAnswer) {
-  const picked = new Set();
-  const send = h('button', { class: 'btn primary huge', disabled: true, onclick: () => { if (picked.size) sendAnswer([...picked].sort((a, b) => a - b)); } }, t('play.send'));
+function multiBody(q, labels, sendAnswer, D) {
+  const picked = D.picked ||= new Set();
+  const send = h('button', { class: 'btn primary huge', disabled: !picked.size, onclick: () => { if (picked.size) sendAnswer([...picked].sort((a, b) => a - b)); } }, t('play.send'));
   const grid = h('div', { class: 'pgrid multi n' + labels.length },
     labels.map((label, i) => {
       const btn = h('button', {
-        class: 'pbtn', type: 'button', 'aria-pressed': 'false', style: answerStyle(colorIndex(q.type, i)),
+        class: 'pbtn' + (picked.has(i) ? ' on' : ''), type: 'button', 'aria-pressed': String(picked.has(i)), style: answerStyle(colorIndex(q.type, i)),
         onclick: () => {
           picked.has(i) ? picked.delete(i) : picked.add(i);
           btn.classList.toggle('on', picked.has(i));
@@ -351,14 +368,17 @@ function multiBody(q, labels, sendAnswer) {
 }
 
 // Rekkefølge: eleven drar feltene opp og ned. Plassnummeret (1 = øverst = først) står i hjørnet.
-function dragList(q, sendAnswer) {
-  const order = q.labels.map((_, i) => i); // visningsindekser, øverst først
+function dragList(q, sendAnswer, D = {}) {
+  // Visningsindekser, øverst først. Huskes i utkastet, så rekkefølgen står seg om skjermen tegnes på nytt.
+  const order = D.order ||= q.labels.map((_, i) => i);
   const list = h('div', { class: 'drag-list' });
   const rows = q.labels.map((label, i) => h('div', { class: 'drag-row', style: answerStyle(i) },
     h('span', { class: 'drag-pos' }),
     h('span', { class: 'drag-text', style: { fontSize: fitSize(label) } }, label),
     h('span', { class: 'drag-handle', 'aria-hidden': 'true' }, svg('<svg viewBox="0 0 20 20" width="22" height="22"><g fill="currentColor"><circle cx="7" cy="5" r="1.6"/><circle cx="13" cy="5" r="1.6"/><circle cx="7" cy="10" r="1.6"/><circle cx="13" cy="10" r="1.6"/><circle cx="7" cy="15" r="1.6"/><circle cx="13" cy="15" r="1.6"/></g></svg>'))));
-  const layout = () => order.forEach((d, pos) => { list.append(rows[d]); rows[d].querySelector('.drag-pos').textContent = pos + 1; });
+  // Radene legges inn én gang; plasseringen styres med CSS «order», så raden eleven drar aldri tas ut av siden.
+  list.append(...rows);
+  const layout = () => order.forEach((d, pos) => { rows[d].style.order = pos; rows[d].querySelector('.drag-pos').textContent = pos + 1; });
   layout();
 
   // Flytt et felt og la de andre gli pent på plass (FLIP-animasjon).
@@ -409,6 +429,7 @@ function dragList(q, sendAnswer) {
     };
     row.addEventListener('pointerup', end);
     row.addEventListener('pointercancel', end);
+    row.addEventListener('lostpointercapture', end);
   });
 
   return h('div', { class: 'order-wrap' },
