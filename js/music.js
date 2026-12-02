@@ -313,6 +313,87 @@ export function createEngine(ac, { cleanup = true, soundtrack = 'jotunheimen' } 
     const n = noiseSrc(t, end); n.connect(lp); lp.connect(hp); hp.connect(a); a.connect(g);
     return { stop(at) { [n, lfo].forEach(x => { try { x.stop(at); } catch { /* allerede stoppet */ } }); } };
   };
+  // ---------- Julekos (Julekos på Karl Johan) ----------
+  // Bjelleklang: mange små, høye metalltoner som ringer kort.
+  E.sleigh = (o, t, vel = 0.1) => {
+    const g = out(o, 0.8, 0.4);
+    for (let i = 0; i < 5; i++) {
+      const at = t + rnd() * 0.025, a = gain(0), fq = 2600 + rnd() * 4200, d = 0.05 + rnd() * 0.1;
+      a.gain.setValueAtTime(0, at); a.gain.linearRampToValueAtTime(vel * (0.5 + rnd() * 0.5), at + 0.002); a.gain.setTargetAtTime(0, at + 0.003, d / 3);
+      osc('sine', fq, at, at + d + 0.1).connect(a); a.connect(g);
+    }
+    const hp = filter('highpass', 6000), n = gain(0);
+    n.gain.setValueAtTime(vel * 0.5, t); n.gain.setTargetAtTime(0, t + 0.002, 0.025);
+    noiseSrc(t, t + 0.2).connect(hp); hp.connect(n); n.connect(g);
+  };
+  // Celesta: myk, nesten ren tone med et lite, lyst anslag (som en spilledåse).
+  E.celesta = (o, t, fq, vel = 0.25) => {
+    const g = out(o, 0.68, 0.55);
+    [[1, 1, 1.6], [2, 0.12, 0.5], [4, 0.1, 0.12]].forEach(([r, v, d]) => {
+      const a = gain(0);
+      a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(vel * v, t + 0.003); a.gain.setTargetAtTime(0, t + 0.004, d / 4.6);
+      osc('sine', fq * r, t, t + d + 0.1).connect(a); a.connect(g);
+    });
+  };
+  // Piano: myk klang som blir mørkere etter anslaget.
+  const PIANO = wave([0, 1, 0.55, 0.3, 0.22, 0.12, 0.09, 0.05, 0.04, 0.02]);
+  E.piano = (o, t, fq, dur, vel = 0.2) => {
+    const g = out(o, 0.4, 0.35), lp = filter('lowpass', Math.min(fq * 8, 7000), 0.5), a = gain(0), end = t + dur + 1.2;
+    lp.frequency.setValueAtTime(Math.min(fq * 8, 7000), t); lp.frequency.setTargetAtTime(Math.min(fq * 3, 3000), t + 0.005, 0.3);
+    a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(vel, t + 0.004); a.gain.setTargetAtTime(vel * 0.3, t + 0.005, 0.6); a.gain.setTargetAtTime(0, t + dur, 0.15);
+    [-3, 3].forEach(c => { const x = osc(PIANO, fq, t, end); x.detune.value = c; x.connect(lp); });
+    lp.connect(a); a.connect(g);
+  };
+  // Kontrabass (klimpret).
+  E.upright = (o, t, fq, dur, vel = 0.4) => {
+    const g = out(o, 0.3, 0.1), lp = filter('lowpass', fq * 5, 0.8), a = gain(0);
+    a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(vel, t + 0.008); a.gain.setTargetAtTime(vel * 0.4, t + 0.01, 0.12); a.gain.setTargetAtTime(0, t + dur, 0.06);
+    osc('triangle', fq, t, t + dur + 0.4).connect(lp);
+    const s2 = gain(0.6); osc('sine', fq, t, t + dur + 0.4).connect(s2); s2.connect(a);
+    lp.connect(a); a.connect(g);
+  };
+  // Visper på skarptromma: kort slag eller langt «sweep».
+  E.brush = (o, t, vel = 0.1, long = false) => {
+    const g = out(o, 1, 0.25), bp = filter('bandpass', 3200, 0.6), a = gain(0);
+    a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(vel, t + (long ? 0.08 : 0.004)); a.gain.setTargetAtTime(0, t + (long ? 0.1 : 0.006), long ? 0.12 : 0.04);
+    noiseSrc(t, t + (long ? 0.8 : 0.3)).connect(bp); bp.connect(a); a.connect(g);
+  };
+  E.snare = (o, t, vel = 0.2) => {
+    const g = out(o, 0.88, 0.3), bp = filter('bandpass', 2600, 0.7), a = gain(0);
+    a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(vel, t + 0.002); a.gain.setTargetAtTime(0, t + 0.003, 0.05);
+    noiseSrc(t, t + 0.3).connect(bp); bp.connect(a);
+    const b = gain(0); b.gain.setValueAtTime(vel * 0.5, t); b.gain.setTargetAtTime(0, t + 0.002, 0.03);
+    osc('triangle', 190, t, t + 0.2).connect(b); b.connect(a);
+    a.connect(g);
+  };
+  // Trompet med demper: nasal og myk.
+  E.mute = (o, t, fq, dur, vel = 0.25) => {
+    const att = Math.min(0.05, dur * 0.3), rel = t + Math.max(att, dur), end = rel + 0.8;
+    const g = out(o, 1.4, 0.45), bp = filter('bandpass', Math.min(fq * 2.2, 3500), 2.5), lp = filter('lowpass', 3000), a = gain(0);
+    a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(vel, t + att); a.gain.setTargetAtTime(vel * 0.75, t + att, 0.2); a.gain.setTargetAtTime(0, rel, 0.08);
+    const l = osc('sine', 5.3, t, end), d = gain(0), vs = t + Math.min(0.25, dur * 0.5);
+    d.gain.setValueAtTime(0, vs); d.gain.linearRampToValueAtTime(14, vs + 0.3); l.connect(d);
+    const x = osc('sawtooth', fq, t, end); d.connect(x.detune); x.connect(bp); bp.connect(lp); lp.connect(a); a.connect(g);
+  };
+  // Kor («aah»): sagtann gjennom to stemmeformanter.
+  E.choir = (o, t, freqs, dur, vel = 0.1, att = 0.6) => {
+    const rel = t + Math.max(dur, att), end = rel + 2;
+    const g = out(o, 0.6, 0.7), f1 = filter('bandpass', 750, 4), f2 = filter('bandpass', 1150, 5), a = gain(0), mix = gain(1);
+    a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(vel, t + att); a.gain.setTargetAtTime(0, rel, 0.35);
+    freqs.forEach(fq => [-8, 6].forEach(c => {
+      const x = osc('sawtooth', fq, t, end), l = osc('sine', 4.8 + rnd(), t, end), d = gain(10);
+      x.detune.value = c; l.connect(d); d.connect(x.detune); x.connect(f1); x.connect(f2);
+    }));
+    f1.connect(mix); f2.connect(mix); mix.connect(a); a.connect(g);
+  };
+  // Strykere i tremolo som vokser (crescendo) frem til t + dur.
+  E.tremolo = (o, t, freqs, dur, vel = 0.15) => {
+    const end = t + dur, g = out(o, 0.22, 0.5), lp = filter('lowpass', 2400, 0.5), a = gain(0), tr = gain(0.6);
+    a.gain.setValueAtTime(vel * 0.08, t); a.gain.linearRampToValueAtTime(vel, end); a.gain.setTargetAtTime(0, end, 0.05);
+    const l = osc('square', 11, t, end + 0.3), ld = gain(0.4); l.connect(ld); ld.connect(tr.gain);
+    freqs.forEach(fq => [-8, 8].forEach(c => { const x = osc('sawtooth', fq, t, end + 0.3); x.detune.value = c; x.connect(lp); }));
+    lp.connect(tr); tr.connect(a); a.connect(g);
+  };
   // Pauker.
   E.timpani = (o, t, fq, vel = 0.4) => {
     const g = out(o, 0.5, 0.3);
@@ -419,6 +500,7 @@ export function createEngine(ac, { cleanup = true, soundtrack = 'jotunheimen' } 
 const SOUNDTRACKS = {
   temple: whiteTiger, // Tempelet til den hvite tigeren: bambusfløyte, klimpret streng, tempeltromme og vindspill i D-moll-pentaton
   jotunheimen, // Jotunheimen: strykere, horn, harpe og pauker i romantisk, Grieg-aktig stil
+  julekos, // Julekos på Karl Johan: jazzvals, bjelleklang, celesta, piano, kontrabass, messing og kor
   nordlys, // Nordlys over Barcode: lys synthwave/city-pop – el-piano, synthpute, ekko, trommemaskin, snø og nordlys
   none: () => ({}), // ingen musikk, bare lydeffekter
 };
@@ -687,6 +769,182 @@ function jotunheimen(E) {
       reveal(at) {
         E.bell(E.fx, at, F(88), 0.25, 3.5);
         ch('E5 G#5 B5 E6').forEach((m, i) => harp(E.fx, at + 0.08 * i, m, 0.3));
+      },
+    },
+  };
+}
+
+function julekos(E) {
+  const ch = str => str.split(' ').map(midi);
+  const F = m => hz(m);
+  // Spiller en melodi; swing > 0 forsinker annenhver åttedel (jazzfølelse).
+  const line = (s, n, list, play, vel, shift = 0, swing = 0) => {
+    let pos = n;
+    list.forEach(([x, l]) => {
+      if (x !== 'r') {
+        const fq = F(midi(x) + shift), odd = (pos - n) % 2;
+        s.at(pos, (t, sd) => play(s.out, t + (odd ? sd * swing : 0), fq, l * sd * 0.92, vel * (0.92 + rnd() * 0.16)));
+      }
+      pos += l;
+    });
+    return pos;
+  };
+  const celesta = (o, t, fq, d, v) => E.celesta(o, t, fq, v);
+  const piano = (o, t, fq, d, v) => E.piano(o, t, fq, d, v);
+  const pianoCel = (o, t, fq, d, v) => { E.piano(o, t, fq, d, v); E.celesta(o, t, fq * 2, v * 0.5); };
+  const mute = (o, t, fq, d, v) => E.mute(o, t, fq, d, v);
+  const horn = (o, t, fq, d, v) => E.horn(o, t, fq, d, v);
+  const hornCel = (o, t, fq, d, v) => { E.horn(o, t, fq, d, v); E.celesta(o, t, fq * 2, v * 0.6); };
+  const pizz = (o, t, m, v = 0.3) => E.pluck(o, t, F(m), v, 0.45);
+  const chord = (fn, o, t, notes, ...rest) => notes.forEach(m => fn(o, t, F(m), ...rest));
+
+  // Tittelskjermen: jazzvals (3/4) i F-dur. Av og til spiller trompeten (med demper) første linje av «We Wish You a Merry Christmas».
+  const WALTZ_CH = ['F2 A3 C4 E4', 'D2 F3 A3 C4', 'G2 F3 Bb3 D4', 'C2 E3 Bb3 D4', 'A2 G3 C4 E4', 'D2 F#3 C4 E4', 'G2 F3 Bb3 D4', 'C2 E3 Bb3 D4'].map(ch);
+  const WALTZ_A = seq('A4:2 C5:2 E5:2 D5:4 C5:2 Bb4:2 D5:2 F5:2 E5:6 G5:2 E5:2 C5:2 F#5:3 E5:1 D5:2 D5:2 Bb4:2 G4:2 A4:2 G4:2 E4:2');
+  const WALTZ_B = seq('F5:3 E5:1 C5:2 D5:3 C5:1 A4:2 Bb4:2 C5:2 D5:2 E5:3 D5:1 C5:2 E5:2 G5:2 E5:2 F#5:2 A5:2 F#5:2 G5:3 F5:1 D5:2 C5:6');
+  const WISH = seq('r:4 C5:2 F5:2 F5:1 G5:1 F5:1 E5:1 D5:2 D5:2 D5:2 G5:2 G5:1 A5:1 G5:1 F5:1 E5:2 C5:2 C5:2 r:18');
+  // Julehandelen (G-dur): sleden galopperer – pizzicato, bjeller og hovslag.
+  const SHOP_CH = ['G2 B3 D4 G4', 'E2 B3 E4 G4', 'A2 C4 E4 G4', 'D2 C4 F#4 A4'].map(ch);
+  // Gaveinnpakning (C-dur, swing): pianotrio med celesta og bjeller.
+  const GIFT_CH = ['E3 G3 B3', 'G3 C#4 E4', 'F3 A3 C4', 'F3 B3 D4', 'G3 B3 D4', 'G3 C#4 E4', 'F3 A3 C4', 'E3 A3 C4'].map(ch);
+  const WALK = [['C2', 'E2', 'G2', 'A2'], ['A2', 'G2', 'E2', 'C#2'], ['D2', 'F2', 'A2', 'C3'], ['G2', 'F2', 'D2', 'B1'],
+    ['E2', 'G2', 'B2', 'D3'], ['A2', 'C#3', 'E3', 'G2'], ['D2', 'F2', 'G2', 'B1'], ['C2', 'G2', 'C3', 'G2']].map(b => b.map(midi));
+  const GIFT = seq(`E5:1 G5:1 A5:1 G5:1 E5:2 C5:2 C#5:1 E5:1 G5:1 E5:1 A5:4 F5:1 E5:1 D5:1 C5:1 A4:2 D5:2 B4:2 D5:2 F5:2 G5:2
+    E5:1 G5:1 B5:1 G5:1 E5:2 D5:2 C#5:2 E5:1 G5:1 A5:4 F5:2 A5:2 G5:2 F5:2 E5:2 D5:1 C5:1 C5:4`);
+  // Julekvelden (D-dur): fanfaren åpner med første linje av «Joy to the World», så en varm, salmeaktig melodi.
+  const JOY = seq('D5:3 C#5:1 B4:2 A4:3 G4:1 F#4:2 E4:2 D4:4');
+  const EVE_CH = ['D3 A3 D4 F#4', 'B2 F#3 B3 D4', 'G2 D3 G3 B3', 'A2 E3 A3 C#4', 'F#2 D3 A3 D4', 'G2 D3 B3 D4', 'E2 G3 B3 D4', 'D3 A3 D4 F#4'].map(ch);
+  const EVE = seq(`A4:2 D5:2 F#5:3 E5:1 D5:2 B4:2 F#5:4 G5:2 F#5:2 E5:2 D5:2 E5:6 r:2
+    F#5:2 A5:2 B5:3 A5:1 G5:2 B5:2 D6:4 E5:2 G5:2 F#5:2 E5:2 D5:6 r:2`);
+  let joinAt = 0, joinN = 0, tickN = 0;
+  const JOIN = ch('G5 A5 B5 D6 E6 G6 A6 B6');
+
+  return {
+    lobby: {
+      bpm: () => 132,
+      setup(s) { s.cycle = 0; },
+      step(s, n, t, sd) {
+        const k = n % 6, bar = Math.floor(n / 6), c = WALTZ_CH[bar < 2 ? 0 : (bar - 2) % 8];
+        if (k === 0) E.upright(s.out, t, F(c[0]), sd * 3.6, 0.38);
+        if (k === 4) E.upright(s.out, t, F(c[0] + 7), sd * 1.8, 0.3);
+        if (k === 2 || k === 4) chord(E.piano, s.out, t, c.slice(1), sd * 1.4, 0.08);
+        if (k === 0) { E.brush(s.out, t, 0.07, true); E.kick(s.out, t, 0.16); }
+        if (k === 2 || k === 4) E.brush(s.out, t, 0.06);
+        if (k === 5) E.brush(s.out, t, 0.03);
+        if (k % 2 === 0) E.sleigh(s.out, t, 0.035);
+        if (rnd() < 0.02) E.celesta(s.out, t, F(pick(ch('C6 D6 F6 G6 A6 C7'))), 0.08);
+        if (bar >= 2 && (bar - 2) % 8 === 0 && k === 0) {
+          const lead = [[WALTZ_A, celesta, 0.28, 12], [WALTZ_B, piano, 0.22, 0], [WISH, mute, 0.22, 0], null][s.cycle++ % 4];
+          if (lead) line(s, n, lead[0], lead[1], lead[2], lead[3]);
+        }
+      },
+    },
+    question: {
+      bpm: s => 118 + 48 * (s.opts.pre ? 0 : s.opts.p || 0) ** 1.3,
+      outroDelay: 0, // «ta-da» med en gang fasiten vises
+      setup() {},
+      step(s, n, t, sd) {
+        const pre = s.opts.pre, p = pre ? 0 : Math.min(1, s.opts.p || 0), left = pre ? 99 : s.opts.left ?? 99;
+        const k = n % 8, c = SHOP_CH[(n >> 3) % 4], f = pre ? 0.75 : 1;
+        if (k === 0) pizz(s.out, t, c[0], 0.55 * f);
+        if (k === 4) pizz(s.out, t, c[0] + 7, 0.48 * f);
+        if (k === 2 || k === 6) c.slice(1).forEach(m => pizz(s.out, t, m, 0.2 * f));
+        if (k % 4 === 0) E.sleigh(s.out, t, 0.05);
+        if (pre) return;
+        if (k % 2 === 0) E.wood(s.out, t, 0.16, k % 4 ? 1050 : 820); // hovslag
+        E.sleigh(s.out, t, 0.06 + 0.06 * p);
+        if (p >= 0.5) E.sleigh(s.out, t + sd / 2, 0.04 + 0.04 * p);
+        if ((p >= 0.4 && k === 6) || (p >= 0.7 && k === 3)) chord(E.horn, s.out, t, c.slice(1), sd * 0.5, 0.08 + 0.08 * p);
+        if (p >= 0.6 && (k === 2 || k === 6)) E.snare(s.out, t, 0.1 + 0.08 * p);
+        if (n % 32 === 16 && p < 0.8) line(s, n, seq('D6:1 B5:1 G5:2'), celesta, 0.22);
+        // Crescendo de siste sekundene: strykere i tremolo, trommevirvel og et glissando på celesta.
+        if (left <= 4 && !s.rose) { s.rose = true; E.tremolo(s.out, t, ch('D3 A3 C4 F#4 A4').map(F), Math.max(0.5, left), 0.22); }
+        if (left <= 2) [0, sd / 2].forEach(d => E.snare(s.out, t + d, 0.08 + 0.3 * Math.min(1, 1 - left / 2)));
+        if (left <= 0.9 && !s.gliss) { s.gliss = true; ch('G5 A5 B5 C6 D6 E6 F#6 G6').forEach((m, i) => E.celesta(s.out, t + i * 0.07, F(m), 0.18)); }
+      },
+      outro(s, t) { // «ta-da»: messing, pauke, cymbal og bjeller
+        chord(E.horn, s.out, t, ch('G3 B3 D4 G4'), 1.2, 0.3);
+        E.timpani(s.out, t, F(43), 0.5); E.crash(s.out, t, 0.22); E.sleigh(s.out, t, 0.2);
+        E.celesta(s.out, t, F(91), 0.3);
+      },
+    },
+    calm: {
+      bpm: () => 66,
+      setup() {},
+      step(s, n, t, sd) {
+        const k = n % 8, c = ['F3 A3 C4 E4', 'Bb2 F3 A3 D4'].map(ch)[(n >> 4) % 2];
+        if (n % 16 === 0) E.choir(s.out, t, c.map(F), sd * 16, 0.06, 1.5);
+        if ((k === 3 || k === 6) && rnd() < 0.35) E.celesta(s.out, t, F(pick(c) + 24), 0.14);
+        if (rnd() < 0.02) E.sleigh(s.out, t, 0.04);
+      },
+    },
+    scoreboard: {
+      bpm: () => 132,
+      setup(s) { s.next = 8; s.cycle = 0; },
+      step(s, n, t, sd) {
+        const k = n % 8, bar = n >> 3, b = bar < 1 ? 0 : (bar - 1) % 8, c = GIFT_CH[b], sw = k % 2 ? sd * 0.33 : 0;
+        if (k % 2 === 0) E.upright(s.out, t, F(WALK[b][k / 2]), sd * 1.7, 0.36);
+        if (k === 0) chord(E.piano, s.out, t, c, sd * 1.2, 0.1);
+        if (k === 3) chord(E.piano, s.out, t + sw, c, sd * 0.8, 0.09);
+        if (k % 2 === 0) E.brush(s.out, t, 0.06);
+        if (k === 3 || k === 7) E.brush(s.out, t + sw, 0.04);
+        if (k === 0) E.kick(s.out, t, 0.16);
+        if (k === 2 || k === 6) E.sleigh(s.out, t, 0.05);
+        if (n === s.next) {
+          if (s.cycle < 2 || s.cycle % 2 === 0) line(s, n, GIFT, s.cycle % 2 ? celesta : pianoCel, s.cycle % 2 ? 0.28 : 0.2, s.cycle % 2 ? 12 : 0, 0.33);
+          s.cycle++; s.next += 64;
+        }
+      },
+    },
+    podium: {
+      bpm: () => 84,
+      setup(s, t) {
+        for (let x = 0.2; x < 2.8; x += 0.06) E.snare(s.out, t + x, 0.03 + 0.22 * ((x - 0.2) / 2.6) ** 1.5);
+        E.tremolo(s.out, t, ch('A2 E3 A3 C#4 G4').map(F), 2.8, 0.18);
+        s.cycle = 0;
+      },
+      step(s, n, t, sd) {
+        if (n === 8) {
+          line(s, n, JOY, hornCel, 0.34);
+          chord(E.horn, s.out, t, ch('D3 A3 F#4'), sd * 6, 0.16);
+          E.choir(s.out, t, ch('D3 A3 D4 F#4').map(F), sd * 6, 0.1, 0.1);
+          E.timpani(s.out, t, F(38), 0.6); E.crash(s.out, t, 0.22); E.sleigh(s.out, t, 0.2);
+          E.bell(s.out, t, F(74), 0.22, 6); E.bell(s.out, t, F(62), 0.18, 7); // kirkeklokker
+        }
+        if (n === 14) { chord(E.horn, s.out, t, ch('G3 B3 D4'), sd * 4, 0.14); E.choir(s.out, t, ch('G2 D3 G3 B3').map(F), sd * 4, 0.09, 0.1); }
+        if (n === 18) { chord(E.horn, s.out, t, ch('A2 E3 G3 C#4'), sd * 4, 0.14); E.choir(s.out, t, ch('A2 E3 G3 C#4').map(F), sd * 4, 0.09, 0.1); }
+        if (n === 22) {
+          chord(E.horn, s.out, t, ch('D3 A3 D4 F#4'), sd * 10, 0.16);
+          E.choir(s.out, t, ch('D3 A3 D4 F#4').map(F), sd * 10, 0.1, 0.2);
+          E.timpani(s.out, t, F(38), 0.5); E.bell(s.out, t, F(74), 0.2, 6); E.sleigh(s.out, t, 0.15);
+        }
+        if (n < 32) return;
+        const m = n - 32, k = m % 8, bar = m >> 3, cyc = bar >> 3, full = cyc < 2;
+        const c = bar % 8 === 6 && k >= 4 ? ch('A2 E3 G3 C#4') : EVE_CH[bar % 8];
+        if (k === 0 || (bar % 8 === 6 && k === 4)) E.choir(s.out, t, c.slice(1).map(F), sd * (bar % 8 === 6 ? 4 : 8), full ? 0.09 : 0.06, 0.4);
+        if (k === 0) E.upright(s.out, t, F(c[0]), sd * 3.6, 0.36);
+        if (k === 4) E.upright(s.out, t, F(c[0] + 7), sd * 3.6, 0.3);
+        if (full) E.celesta(s.out, t, F(c[[1, 2, 3, 2][k % 4]] + 12), 0.07);
+        if (k === 0 || k === 4) E.sleigh(s.out, t, full ? 0.04 : 0.025);
+        if (k === 0 && bar % 4 === 0) E.bell(s.out, t, F(62), 0.1, 6);
+        if (k === 0 && bar % 8 === 0) {
+          const lead = cyc === 0 ? [pianoCel, 0.22, 0] : cyc === 1 ? [horn, 0.26, -12] : cyc % 2 === 0 ? [celesta, 0.25, 12] : null;
+          if (lead) line(s, n, EVE, lead[0], lead[1], lead[2]);
+        }
+      },
+    },
+    sfx: {
+      join(at) { // bjelleklang og en liten celestatone som klatrer for hver ny elev
+        if (at - joinAt < 0.15) return;
+        joinN = at - joinAt > 3 ? 0 : joinN + 1; joinAt = at;
+        E.sleigh(E.fx, at, 0.1);
+        E.celesta(E.fx, at, F(JOIN[joinN % JOIN.length]), 0.16);
+      },
+      go(at) { E.celesta(E.fx, at, F(79), 0.2); E.celesta(E.fx, at + 0.09, F(86), 0.2); },
+      tick(at) { E.wood(E.fx, at, 0.22, tickN++ % 2 ? 1500 : 1900); }, // tikk-takk
+      reveal(at) {
+        ch('G5 B5 D6 G6').forEach((m, i) => E.celesta(E.fx, at + 0.07 * i, F(m), 0.25));
+        E.bell(E.fx, at, F(91), 0.12, 3); E.sleigh(E.fx, at, 0.12);
       },
     },
   };
