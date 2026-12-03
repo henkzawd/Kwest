@@ -172,7 +172,8 @@ async function listView(which) {
   let rows;
   try { rows = await backend.listQuizzes(); }
   catch (e) { return shell(h('p', { class: 'form-error' }, errMsg(e)), which); }
-  const mine = rows.filter(r => r.owner === me.user.id);
+  // «Mine» = egne kwest + de en kollega har delt med meg for redigering.
+  const mine = rows.filter(r => r.owner === me.user.id || sharedWithMe(r));
   const base = which === 'mine' ? mine : rows;
   knownLabels = labelsOf(mine);
   const search = h('input', { type: 'search', class: 'search', placeholder: t('list.search'), oninput: () => draw() });
@@ -273,7 +274,10 @@ async function labelsDialog(r, refresh) {
   } catch (e) { toast(errMsg(e), 'bad'); }
 }
 
-function canEdit(row) { return row.owner === me.user.id || me.profile.is_admin; }
+// Eieren (og administratorer) styrer kwestet. Kolleger det er delt med kan redigere innholdet.
+function canManage(row) { return row.owner === me.user.id || me.profile.is_admin; }
+function sharedWithMe(row) { return row.owner !== me.user.id && (row.editors || []).includes(me.user.id); }
+function canEdit(row) { return canManage(row) || sharedWithMe(row); }
 
 function card(r, refresh) {
   const editable = canEdit(r);
@@ -286,6 +290,8 @@ function card(r, refresh) {
         r.labels?.length ? h('p', { class: 'card-labels' }, r.labels.map(l => h('span', { class: 'label-chip small' }, l))) : null,
         h('p', { class: 'card-meta' }, t('list.questions', { n: r.question_count ?? '?' }),
           r.owner !== me.user.id && r.owner_name ? ' · ' + t('list.by', { name: r.owner_name }) : '',
+          sharedWithMe(r) ? ' · ' + t('share.youCanEdit') : '',
+          r.owner === me.user.id && r.editors?.length ? ' · ' + t('share.sharedWith', { n: r.editors.length }) : '',
           ' · ' + fmtDate(r.updated_at, lang)))),
     h('div', { class: 'card-actions' },
       h('a', { class: 'btn primary small', href: 'host.html?id=' + r.id }, '▶ ' + t('list.play')),
@@ -295,12 +301,13 @@ function card(r, refresh) {
       moreMenu([
         editable ? [t('list.copy'), () => copyQuiz(r)] : null,
         editable ? [t('labels.title'), () => labelsDialog(r, refresh)] : null,
+        canManage(r) && backend.hasEditors ? ['👥 ' + t('share.button'), () => shareDialog(r, refresh)] : null,
         ['🔗 ' + t('list.copyPlayLink'), async () => { if (await copyText(baseUrl() + 'host.html?id=' + r.id)) toast(t('list.playLinkCopied'), 'ok'); }],
         ['🧪 ' + t('test.button'), () => { location.href = 'host.html?id=' + r.id + '&test=1'; }],
         ['📊 ' + t('sum.button'), () => { location.hash = '#/resultater/' + r.id; }],
         r.owner === me.user.id ? ['🏠 ' + t('hw.button'), () => homeworkDialog(r.id)] : null,
         [t('list.export'), () => exportRow(r)],
-        editable ? [t('list.delete'), async () => {
+        canManage(r) ? [t('list.delete'), async () => {
           if (!(await confirmBox(t('list.delete'), t('list.deleteConfirm', { title: r.title }), t('common.delete'), t('common.cancel')))) return;
           try { await backend.deleteQuiz(r.id); refresh(); } catch (e) { toast(errMsg(e), 'bad'); }
         }, 'danger-text'] : null,
@@ -323,10 +330,57 @@ document.addEventListener('click', () => document.querySelectorAll('.menu').forE
 async function copyQuiz(r) {
   try {
     const full = await backend.getQuiz(r.id);
-    const saved = await backend.saveQuiz({ title: t('list.copyOf', { title: full.title }), description: full.description, data: full.data, is_private: full.owner === me.user.id ? !!full.is_private : undefined });
+    const saved = await backend.saveQuiz({ title: t('list.copyOf', { title: full.title }), description: full.description, data: full.data, is_private: !!full.is_private }); // kopien av et privat kwest forblir privat
     toast(t('list.copied'), 'ok');
     location.hash = '#/rediger/' + saved.id;
   } catch (e) { toast(errMsg(e), 'bad'); }
+}
+
+// «Del med»: eieren velger hvilke godkjente lærere som også får redigere kwestet.
+async function shareDialog(r, refresh) {
+  let full, people;
+  try { [full, people] = await Promise.all([backend.getQuiz(r.id), backend.listProfiles()]); }
+  catch (e) { return toast(errMsg(e), 'bad'); }
+  let list = [...(full.editors || [])];
+  const teachers = people.filter(p => p.approved && p.id !== full.owner)
+    .sort((a, b) => (a.name || a.email || '').localeCompare(b.name || b.email || '', 'nb'));
+  const nameOf = p => p.name || p.email || '?';
+  const who = p => [h('b', null, nameOf(p)), p.name && p.email ? h('small', { class: 'muted' }, p.email) : null];
+  const chosen = h('div', { class: 'share-list' });
+  const results = h('div', { class: 'share-list' });
+  const search = h('input', { type: 'search', placeholder: t('share.searchPh'), oninput: () => drawResults() });
+  const drawChosen = () => {
+    clear(chosen);
+    if (!list.length) chosen.append(h('p', { class: 'muted' }, t('share.none')));
+    list.forEach(id => {
+      const p = people.find(x => x.id === id) || { name: t('share.unknown') };
+      chosen.append(h('div', { class: 'share-row' }, h('span', { class: 'share-who' }, who(p)),
+        h('button', { class: 'btn ghost small', type: 'button', onclick: () => { list = list.filter(x => x !== id); drawChosen(); drawResults(); } }, t('share.remove'))));
+    });
+  };
+  const drawResults = () => {
+    clear(results);
+    const s = search.value.trim().toLowerCase();
+    const hits = teachers.filter(p => !list.includes(p.id) && (!s || (nameOf(p) + ' ' + (p.email || '')).toLowerCase().includes(s))).slice(0, 8);
+    if (!hits.length) results.append(h('p', { class: 'muted' }, s ? t('share.noMatch') : t('share.noMore')));
+    hits.forEach(p => results.append(h('button', { class: 'share-row share-hit', type: 'button', onclick: () => {
+      list.push(p.id); search.value = ''; drawChosen(); drawResults(); search.focus();
+    } }, h('span', { class: 'share-who' }, who(p)), h('span', { class: 'btn ghost small' }, '+ ' + t('share.add')))));
+  };
+  drawChosen();
+  drawResults();
+  modal(t('share.title'), h('div', { class: 'stack' },
+    h('p', null, h('b', null, full.title || t('list.untitled'))),
+    h('p', { class: 'muted' }, t('share.help')),
+    h('div', { class: 'field' }, h('span', null, t('share.who')), chosen),
+    h('label', { class: 'field' }, h('span', null, t('share.find')), search),
+    results), [
+    h('button', { class: 'btn primary', onclick: async e => {
+      e.target.closest('.modal-wrap').remove();
+      try { await backend.setEditors(full.id, list); toast(t('share.saved'), 'ok'); refresh?.(); }
+      catch (err) { toast(errMsg(err), 'bad'); }
+    } }, t('common.save')),
+  ]);
 }
 
 async function exportRow(r) {
@@ -480,16 +534,17 @@ window.addEventListener('beforeunload', e => { if (E.dirty && !E.readonly) { sav
 
 async function editorView(id) {
   shell(h('div', { class: 'spinner' }));
-  Object.assign(E, { id, owner: me.user.id, readonly: false, quiz: emptyQuiz(), sel: 0, dirty: false, ownerName: '' });
+  Object.assign(E, { id, owner: me.user.id, readonly: false, manage: true, quiz: emptyQuiz(), sel: 0, dirty: false, ownerName: '' });
   if (id) {
     try {
       const row = await backend.getQuiz(id);
       E.owner = row.owner;
       E.readonly = !canEdit(row);
+      E.manage = canManage(row);
       E.quiz = { title: row.title, description: row.description || '', is_private: !!row.is_private, labels: cleanLabels(row.data?.labels), settings: { leaderboard: true, shuffle: false, ...(row.data?.settings || {}) }, questions: row.data?.questions || [] };
       E.quiz.questions.forEach(q => { q.id ||= uid(8); });
       if (!E.quiz.questions.length) E.quiz.questions.push(newQuestion('quiz'));
-      if (E.readonly) {
+      if (E.readonly || !E.manage) {
         const all = await backend.listQuizzes().catch(() => []);
         E.ownerName = all.find(r => r.id === id)?.owner_name || '';
       }
@@ -564,7 +619,7 @@ async function saveNow() {
   E.dirty = false;
   setStatus('saving');
   const q = E.quiz;
-  const payload = { id: E.id, title: q.title.trim() || t('list.untitled'), description: q.description.trim(), is_private: !!q.is_private, data: { settings: q.settings, questions: q.questions, labels: cleanLabels(q.labels) } };
+  const payload = { id: E.id, title: q.title.trim() || t('list.untitled'), description: q.description.trim(), is_private: E.manage ? !!q.is_private : undefined, data: { settings: q.settings, questions: q.questions, labels: cleanLabels(q.labels) } };
   E.saving = backend.saveQuiz(payload).then(r => {
     if (!E.id) {
       E.id = r.id;
@@ -605,11 +660,17 @@ function drawEditor() {
         h('button', { class: 'icon-btn redo-btn', title: t('ed.redo'), 'aria-label': t('ed.redo'), disabled: !E.redo.length, onclick: () => undo(false) }, icon('redo'))),
       h('button', { class: 'btn ghost', onclick: settingsDialog, disabled: E.readonly }, '⚙ ' + t('ed.settings')),
       E.readonly ? h('button', { class: 'btn ghost', onclick: () => copyQuiz({ id: E.id }) }, t('list.copy')) : null,
+      E.manage && backend.hasEditors ? h('button', { class: 'btn ghost', title: t('share.help'), onclick: async () => {
+        if (!E.id) { E.dirty = true; await saveNow(); } // et helt nytt kwest lagres først
+        else await E.saving;
+        if (E.id) shareDialog({ id: E.id });
+      } }, '👥 ' + t('share.button')) : null,
       E.readonly ? null : h('button', { class: 'btn ghost', title: t('hw.help'), onclick: () => homeworkDialog(E.id) }, '🏠 ' + t('hw.button')),
       E.id ? h('a', { class: 'btn ghost', title: t('sum.help'), href: '#/resultater/' + E.id }, '📊 ' + t('sum.button')) : null,
       testButton(),
       startBtn),
     E.readonly ? h('p', { class: 'notice' }, t('ed.readonly', { name: E.ownerName || '?' })) : null,
+    !E.readonly && !E.manage ? h('p', { class: 'notice' }, t('share.editingShared', { name: E.ownerName || '?' })) : null,
     h('div', { class: 'ed-body' },
       h('aside', { class: 'ed-side' }, h('ol', { class: 'qlist' }), E.readonly ? null : addButton(),
         E.readonly ? null : h('button', { class: 'btn ghost small bank-btn', onclick: bankDialog }, [icon('bank', 16), t('bank.button')])),
@@ -1125,10 +1186,10 @@ function settingsDialog() {
   modal(t('ed.settings'), h('div', { class: 'stack' },
     h('label', { class: 'field' }, h('span', null, t('ed.description')), desc),
     h('div', { class: 'field' }, h('span', null, icon('tag', 15), ' ', t('labels.title')), labelEditor(q.labels || [], l => { q.labels = l; changed(); })),
-    h('label', { class: 'check top' }, h('input', { type: 'checkbox', checked: !!q.is_private, onchange: e => {
+    E.manage ? h('label', { class: 'check top' }, h('input', { type: 'checkbox', checked: !!q.is_private, onchange: e => {
       if (!backend.hasPrivate) { e.target.checked = false; return toast(t('ed.privateMissing'), 'bad'); }
       q.is_private = e.target.checked; changed(); drawEditor();
-    } }), h('span', null, h('b', null, t('ed.private')), h('small', { class: 'muted block' }, t('ed.privateHelp')))),
+    } }), h('span', null, h('b', null, t('ed.private')), h('small', { class: 'muted block' }, t('ed.privateHelp')))) : null,
     h('label', { class: 'field' }, h('span', null, t('ed.readTime')),
       h('select', { onchange: e => { q.settings.readTime = Number(e.target.value); changed(); } },
         READ_TIMES.map(s => h('option', { value: s, selected: s === readTime(q.settings) }, t('ed.seconds', { n: s }) + (s === DEFAULT_READ_TIME ? ' – ' + t('ed.pStandard').toLowerCase() : '')))),

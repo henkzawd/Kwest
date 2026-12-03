@@ -69,7 +69,7 @@ function db(token) {
   return {
     user: () => call('/auth/v1/user'),
     profile: id => call(`/rest/v1/profiles?id=eq.${encodeURIComponent(id)}&select=name,approved`).then(r => r[0] || null),
-    list: (filter) => call(`/rest/v1/quizzes?select=id,title,description,owner,question_count,updated_at,profiles(name,email)&order=updated_at.desc&limit=200${filter}`),
+    list: (filter, cols = '') => call(`/rest/v1/quizzes?select=id,title,description,owner,question_count,updated_at${cols},profiles(name,email)&order=updated_at.desc&limit=200${filter}`),
     get: id => call(`/rest/v1/quizzes?id=eq.${encodeURIComponent(id)}&select=*`).then(r => r[0] || null),
     insert: row => call('/rest/v1/quizzes?select=id', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(row) }).then(r => r[0]),
     update: (id, row) => call(`/rest/v1/quizzes?id=eq.${encodeURIComponent(id)}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(row) }),
@@ -149,12 +149,12 @@ const TOOLS = [
   {
     name: 'list_kwests',
     title: 'Vis mine kwest',
-    description: 'List the teacher\'s own Kwests (newest first). Use it to find the id of an existing Kwest.',
+    description: 'List the teacher\'s own Kwests and Kwests colleagues have shared with the teacher for editing (newest first). Use it to find the id of an existing Kwest.',
     inputSchema: {
       type: 'object',
       properties: {
         search: { type: 'string', description: 'Optional text to search for in the title.' },
-        include_colleagues: { type: 'boolean', description: 'Also list Kwests shared by colleagues (read only). Default false.' },
+        include_colleagues: { type: 'boolean', description: 'Also list all other colleagues\' public Kwests (read only unless shared with the teacher). Default false.' },
       },
     },
     annotations: { title: 'Vis mine kwest', readOnlyHint: true, openWorldHint: false },
@@ -169,7 +169,7 @@ const TOOLS = [
   {
     name: 'update_kwest',
     title: 'Endre kwest',
-    description: 'Change one of the teacher\'s Kwests. Only the fields you send are changed. "questions" REPLACES all questions, so first call get_kwest and send the complete, edited list (keep image/audio fields you want to keep). To only add questions, use add_questions instead.\n\n' + GUIDE,
+    description: 'Change one of the teacher\'s Kwests (or one a colleague has shared with the teacher for editing). Only the fields you send are changed. "questions" REPLACES all questions, so first call get_kwest and send the complete, edited list (keep image/audio fields you want to keep). To only add questions, use add_questions instead.\n\n' + GUIDE,
     inputSchema: {
       type: 'object',
       properties: {
@@ -250,11 +250,17 @@ const text = (s, isError = false) => ({ content: [{ type: 'text', text: s }], ..
 const studioLink = (req, id) => `${origin(req)}/studio.html#/rediger/${id}`;
 const isUuid = s => typeof s === 'string' && /^[0-9a-f-]{36}$/i.test(s);
 
+// Eieren, og kolleger eieren har delt kwestet med, kan endre det.
+const sharedWith = (row, user) => Array.isArray(row.editors) && row.editors.includes(user.id);
+const canEdit = (row, user) => row.owner === user.id || sharedWith(row, user);
+// Bare eieren kan gjøre kwestet privat eller offentlig.
+const privacy = (args, row, user) => (args.private !== undefined && (!row || row.owner === user.id) ? { is_private: !!args.private } : {});
+
 async function loadOwn(api, user, id) {
   if (!isUuid(id)) throw new UserError('Unknown Kwest id. Use list_kwests to find it.');
   const row = await api.get(id);
   if (!row) throw new UserError('Found no Kwest with that id (or the teacher does not have access to it).');
-  if (row.owner !== user.id) throw new UserError('This Kwest belongs to a colleague and cannot be changed. Create a copy with create_kwest instead.');
+  if (!canEdit(row, user)) throw new UserError('This Kwest belongs to a colleague and cannot be changed. Create a copy with create_kwest instead.');
   return row;
 }
 
@@ -286,18 +292,21 @@ async function callTool(name, args, ctx) {
       settings: cleanSettings(args.settings),
       questions: cleanQuestions(args.questions),
     };
-    const extra = args.private !== undefined ? { is_private: !!args.private } : {};
+    const extra = privacy(args, null, user);
     const saved = await saveRow(api, null, null, quiz, extra);
     return text(summary(quiz, studioLink(req, saved.id)) + `\n\nKwest id: ${saved.id}`);
   }
   if (name === 'list_kwests') {
-    let filter = args.include_colleagues ? '' : `&owner=eq.${user.id}`;
     const s = String(args.search || '').replace(/[%*,()]/g, ' ').trim();
-    if (s) filter += `&title=ilike.*${encodeURIComponent(s)}*`;
-    const rows = await api.list(filter);
+    const search = s ? `&title=ilike.*${encodeURIComponent(s)}*` : '';
+    // Egne kwest + de som er delt med læreren. Mangler delingen i databasen, bare egne.
+    let rows;
+    try { rows = await api.list((args.include_colleagues ? '' : `&or=(owner.eq.${user.id},editors.cs.{${user.id}})`) + search, ',editors'); }
+    catch { rows = await api.list((args.include_colleagues ? '' : `&owner=eq.${user.id}`) + search); }
     if (!rows.length) return text(s ? `No Kwests with "${s}" in the title.` : 'The teacher has no Kwests yet.');
     return text(rows.map(r => {
-      const who = r.owner === user.id ? '' : ` – by ${r.profiles?.name || r.profiles?.email || 'a colleague'} (read only)`;
+      const by = r.profiles?.name || r.profiles?.email || 'a colleague';
+      const who = r.owner === user.id ? '' : sharedWith(r, user) ? ` – by ${by} (shared with the teacher, can be edited)` : ` – by ${by} (read only)`;
       return `- ${r.title || '(untitled)'} (${r.question_count} questions, updated ${String(r.updated_at).slice(0, 10)})${who}\n  id: ${r.id}`;
     }).join('\n'));
   }
@@ -305,7 +314,7 @@ async function callTool(name, args, ctx) {
     if (!isUuid(args.id)) throw new UserError('Unknown Kwest id. Use list_kwests to find it.');
     const row = await api.get(args.id);
     if (!row) throw new UserError('Found no Kwest with that id (or the teacher does not have access to it).');
-    const out = { id: row.id, ...exportQuiz(toQuiz(row)), mine: row.owner === user.id, private: !!row.is_private, link: studioLink(req, row.id) };
+    const out = { id: row.id, ...exportQuiz(toQuiz(row)), mine: row.owner === user.id, can_edit: canEdit(row, user), private: !!row.is_private, link: studioLink(req, row.id) };
     delete out.kwest;
     return text(JSON.stringify(out, null, 1));
   }
@@ -316,7 +325,7 @@ async function callTool(name, args, ctx) {
     if (args.description !== undefined) quiz.description = String(args.description).trim().slice(0, 1000);
     if (args.settings) quiz.settings = cleanSettings(args.settings, quiz.settings);
     if (args.questions !== undefined) quiz.questions = cleanQuestions(args.questions);
-    const extra = args.private !== undefined ? { is_private: !!args.private } : {};
+    const extra = privacy(args, row, user);
     await saveRow(api, row.id, row, quiz, extra);
     return text(summary(quiz, studioLink(req, row.id)));
   }
