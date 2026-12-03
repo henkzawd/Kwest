@@ -480,6 +480,77 @@ try {
   await shot(p3, '32-personvern');
   step('Personvernsiden vises');
 
+  // Deling: bare eieren og de det er delt med kan redigere. Egen nettleserøkt med fire lærere.
+  {
+    const sctx = await browser.newContext({ viewport: { width: 1366, height: 820 } });
+    await sctx.route('**/js/config.js', r => r.fulfill({ contentType: 'text/javascript', body: "export const SUPABASE_URL = ''; export const SUPABASE_KEY = '';" }));
+    sctx.on('page', p => p.on('pageerror', e => errors.push(p.url() + ': ' + e.message)));
+    const sp = await sctx.newPage();
+    const now = new Date().toISOString();
+    const people = [['admin', 'Admin', true], ['bo', 'Bo Berg', false], ['cara', 'Cara Dahl', false], ['dag', 'Dag Eng', false]]
+      .map(([id, name, is_admin]) => ({ id, name, email: id + '@skole.no', password: 'x', is_admin, approved: true, created_at: now }));
+    people.push({ id: 'ny', name: 'Nils Ny', email: 'ny@skole.no', password: 'x', is_admin: false, approved: false, created_at: now });
+    const as = async id => {
+      await sp.goto(URL0 + 'studio.html');
+      await sp.evaluate(([users, id]) => { if (!localStorage.getItem('kwest-demo-users')) localStorage.setItem('kwest-demo-users', JSON.stringify(users)); localStorage.setItem('kwest-demo-session', JSON.stringify(id)); }, [people, id]);
+      await sp.reload();
+      await sp.getByRole('heading', { name: 'Mine kwest' }).waitFor();
+    };
+    await as('bo');
+    await sp.getByRole('link', { name: '+ Nytt kwest' }).click();
+    await sp.getByPlaceholder('Navn på kwestet').fill('Bos kwest');
+    await sp.getByPlaceholder('Skriv spørsmålet her').fill('Delt spørsmål?');
+    await sp.locator('.save-status[data-s=saved]').filter({ hasText: 'Lagret' }).waitFor({ timeout: 5000 });
+    await sp.getByRole('button', { name: /Del med/ }).click();
+    await sp.getByText('Ikke delt med noen ennå').waitFor();
+    if (await sp.locator('.share-hit', { hasText: 'Nils Ny' }).count()) throw new Error('Ikke-godkjent lærer kan velges');
+    await sp.getByPlaceholder('Søk etter navn eller e-post').fill('car');
+    if (await sp.locator('.share-hit', { hasText: 'Dag Eng' }).count()) throw new Error('Søket filtrerer ikke');
+    await sp.locator('.share-hit', { hasText: 'Cara Dahl' }).click();
+    await sp.locator('.share-row', { hasText: 'Cara Dahl' }).getByRole('button', { name: 'Fjern' }).waitFor();
+    await shot(sp, '40-del-med');
+    await sp.locator('.modal-actions').getByRole('button', { name: 'Lagre' }).click();
+    await sp.getByText('Delingen er lagret.').waitFor();
+    await sp.getByRole('link', { name: '← Tilbake' }).click();
+    await sp.locator('.card', { hasText: 'Bos kwest' }).getByText('delt med 1').waitFor();
+
+    // Cara kan redigere, men ikke slette, dele eller gjøre privat
+    await as('cara');
+    const card = sp.locator('.card', { hasText: 'Bos kwest' });
+    await card.getByText('delt med deg').waitFor();
+    await card.locator('.icon-btn').click();
+    if (await card.getByRole('menuitem', { name: /Slett|Del med/ }).count()) throw new Error('Kollega kan slette eller dele');
+    await card.getByRole('link', { name: 'Rediger' }).click();
+    await sp.getByText('Bo Berg har delt dette kwestet med deg').waitFor();
+    if (await sp.getByRole('button', { name: /Del med/ }).count()) throw new Error('Kollega ser «Del med»');
+    await sp.getByRole('button', { name: /Innstillinger/ }).click();
+    if (await sp.getByText('Privat kwest').count()) throw new Error('Kollega kan gjøre kwestet privat');
+    await sp.locator('.modal-wrap').click({ position: { x: 5, y: 5 } });
+    await sp.getByPlaceholder('Navn på kwestet').fill('Bos kwest, endret av Cara');
+    await sp.locator('.save-status[data-s=saved]').filter({ hasText: 'Lagret' }).waitFor({ timeout: 5000 });
+    step('Deling: Bo delte med Cara (søk blant godkjente lærere), Cara kan redigere men ikke slette eller dele');
+
+    // Dag (ikke delt med) kan bare se og kopiere – også om han prøver å lagre direkte
+    await as('dag');
+    if (await sp.locator('.card', { hasText: 'Bos kwest' }).count()) throw new Error('Kwestet vises under «Mine kwest» hos Dag');
+    await sp.getByRole('link', { name: 'Alle kwest' }).click();
+    const dcard = sp.locator('.card', { hasText: 'Bos kwest, endret av Cara' });
+    await dcard.getByRole('button', { name: 'Kopier til mine' }).waitFor();
+    if (await dcard.getByText('delt med deg').count()) throw new Error('Feil merking hos Dag');
+    await sp.goto(URL0 + 'studio.html#/rediger/' + await sp.evaluate(() => JSON.parse(localStorage.getItem('kwest-demo-quizzes'))[0].id));
+    await sp.getByText('Trykk «Kopier til mine»').waitFor();
+    const blocked = await sp.evaluate(async () => {
+      const { backend } = await import('./js/backend.js');
+      const q = JSON.parse(localStorage.getItem('kwest-demo-quizzes'))[0];
+      const tries = [() => backend.saveQuiz({ ...q, title: 'Kapret' }), () => backend.setEditors(q.id, ['dag'])];
+      let n = 0; for (const f of tries) { try { await f(); } catch { n++; } }
+      return n;
+    });
+    if (blocked !== 2) throw new Error('Lærer uten tilgang kunne endre kwestet');
+    step('Lærer som ikke er delt med kan bare se og kopiere');
+    await sctx.close();
+  }
+
   if (errors.length) throw new Error('Feil i nettleseren:\n' + errors.join('\n'));
   console.log('ALT OK');
 } catch (e) {

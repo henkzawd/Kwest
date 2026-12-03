@@ -38,23 +38,29 @@ function supabaseBackend() {
     async updatePassword(password) { ok(await client.auth.updateUser({ password })); },
     onAuth(cb) { client.auth.onAuthStateChange((event) => cb(event)); },
 
-    // «Privat» krever en ny kolonne i databasen. Finnes den ikke ennå, virker alt annet som før.
+    // «Privat» og «deling» krever nye kolonner i databasen. Finnes de ikke ennå, virker alt annet som før.
     hasPrivate: true,
+    hasEditors: true,
     hasLabels: true,
     async listQuizzes() {
-      const cols = () => (this.hasLabels ? LIST_COLS + ',labels:data->labels' : LIST_COLS) + (this.hasPrivate ? ',is_private' : '');
-      let res = await client.from('quizzes').select(cols()).order('updated_at', { ascending: false });
-      if (res.error && /is_private/.test(res.error.message || '')) {
-        this.hasPrivate = false;
-        res = await client.from('quizzes').select(cols()).order('updated_at', { ascending: false });
-      }
-      // Skulle etikettene ikke kunne hentes, virker listen likevel (bare uten etiketter).
-      if (res.error && this.hasLabels) {
-        this.hasLabels = false;
-        res = await client.from('quizzes').select(cols()).order('updated_at', { ascending: false });
+      const cols = () => (this.hasLabels ? LIST_COLS + ',labels:data->labels' : LIST_COLS) + (this.hasPrivate ? ',is_private' : '') + (this.hasEditors ? ',editors' : '');
+      const get = () => client.from('quizzes').select(cols()).order('updated_at', { ascending: false });
+      let res = await get();
+      for (let i = 0; i < 3 && res.error; i++) {
+        const msg = res.error.message || '';
+        if (this.hasPrivate && /is_private/.test(msg)) this.hasPrivate = false;
+        else if (this.hasEditors && /editors/.test(msg)) this.hasEditors = false;
+        // Skulle etikettene ikke kunne hentes, virker listen likevel (bare uten etiketter).
+        else if (this.hasLabels) this.hasLabels = false;
+        else break;
+        res = await get();
       }
       const rows = ok(res);
-      return rows.map(r => ({ ...r, labels: Array.isArray(r.labels) ? r.labels : [], owner_name: r.profiles?.name || r.profiles?.email || '' }));
+      return rows.map(r => ({ ...r, editors: r.editors || [], labels: Array.isArray(r.labels) ? r.labels : [], owner_name: r.profiles?.name || r.profiles?.email || '' }));
+    },
+    // Hvem (utenom eieren) som får redigere kwestet. Bare eieren eller en administrator kan endre dette.
+    async setEditors(id, editors) {
+      ok(await client.from('quizzes').update({ editors }).eq('id', id).select('id').single());
     },
     // Alle kwest med spørsmål (til spørsmålsbanken).
     async listBank() {
@@ -160,6 +166,8 @@ function demoBackend() {
   const listeners = [];
   const fire = e => listeners.forEach(cb => cb(e));
   const me = () => users().find(u => u.id === current());
+  // Samme regler som i databasen: private kwest ses bare av eieren og de det er delt med.
+  const visible = (q, meId) => !q.is_private || q.owner === meId || (q.editors || []).includes(meId);
   const prof = u => u && ({ id: u.id, email: u.email, name: u.name, is_admin: u.is_admin, approved: u.approved, created_at: u.created_at });
 
   return {
@@ -191,18 +199,19 @@ function demoBackend() {
     onAuth(cb) { listeners.push(cb); },
 
     hasPrivate: true,
+    hasEditors: true,
     async listQuizzes() {
       const us = users();
       const meId = current();
-      return quizzes().filter(q => !q.is_private || q.owner === meId).map(({ data, ...q }) => {
+      return quizzes().filter(q => visible(q, meId)).map(({ data, ...q }) => {
         const o = us.find(u => u.id === q.owner);
-        return { ...q, labels: Array.isArray(data?.labels) ? data.labels : [], owner_name: o?.name || o?.email || '' };
+        return { ...q, editors: q.editors || [], labels: Array.isArray(data?.labels) ? data.labels : [], owner_name: o?.name || o?.email || '' };
       }).sort((a, b) => b.updated_at.localeCompare(a.updated_at));
     },
     async listBank() {
       const us = users();
       const meId = current();
-      return quizzes().filter(q => !q.is_private || q.owner === meId).map(q => {
+      return quizzes().filter(q => visible(q, meId)).map(q => {
         const o = us.find(u => u.id === q.owner);
         return { ...q, owner_name: o?.name || o?.email || '' };
       }).sort((a, b) => b.updated_at.localeCompare(a.updated_at));
@@ -219,15 +228,26 @@ function demoBackend() {
       if (q.id) {
         const row = list.find(x => x.id === q.id);
         if (!row) throw new Error('not-found');
-        if (row.owner !== u.id && !u.is_admin) throw new Error('permission denied');
-        Object.assign(row, { title: q.title, description: q.description, data: q.data, question_count: q.data.questions.length, updated_at: now, is_private: !!q.is_private });
+        const manager = row.owner === u.id || u.is_admin;
+        if (!manager && !(row.editors || []).includes(u.id)) throw new Error('permission denied');
+        if (!manager && q.is_private !== undefined && !!q.is_private !== !!row.is_private) throw new Error('permission denied');
+        Object.assign(row, { title: q.title, description: q.description, data: q.data, question_count: q.data.questions.length, updated_at: now });
+        if (q.is_private !== undefined) row.is_private = !!q.is_private;
         write('kwest-demo-quizzes', list);
         return { id: row.id, owner: row.owner, updated_at: now };
       }
-      const row = { id: uid(), owner: u.id, title: q.title, description: q.description, data: q.data, question_count: q.data.questions.length, is_private: !!q.is_private, created_at: now, updated_at: now };
+      const row = { id: uid(), owner: u.id, title: q.title, description: q.description, data: q.data, question_count: q.data.questions.length, is_private: !!q.is_private, editors: [], created_at: now, updated_at: now };
       list.push(row);
       write('kwest-demo-quizzes', list);
       return { id: row.id, owner: row.owner, updated_at: now };
+    },
+    async setEditors(id, editors) {
+      const list = quizzes();
+      const row = list.find(x => x.id === id);
+      const u = me();
+      if (!row || (row.owner !== u.id && !u.is_admin)) throw new Error('permission denied');
+      row.editors = [...new Set(editors)];
+      write('kwest-demo-quizzes', list);
     },
     async deleteQuiz(id) {
       write('kwest-demo-quizzes', quizzes().filter(x => x.id !== id));

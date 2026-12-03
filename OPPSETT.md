@@ -55,6 +55,8 @@ Claude legger verdiene inn i Kwest og publiserer på nytt.
 
 (Har Kwest fått nye funksjoner siden du kjørte `oppsett.sql`, kjør hele filen én gang til – det er trygt.)
 
+**Viktig (desember 2026):** Kjør `oppsett.sql` én gang til nå. Det slår på **Del med …**, der du kan gi utvalgte kolleger lov til å redigere et kwest. Før det er gjort, vises ikke knappen.
+
 **Viktig (november 2026):** Kjør `oppsett.sql` én gang til nå. Det slår på **Resultater** (anonyme oppsummeringer etter hvert spill) og automatisk sletting av navn og e-post i gamle tilbakemeldinger.
 
 ---

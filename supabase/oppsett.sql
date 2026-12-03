@@ -131,6 +131,40 @@ drop policy if exists "quizzes_select" on public.quizzes;
 create policy "quizzes_select" on public.quizzes for select to authenticated
   using (public.is_approved() and (not is_private or owner = auth.uid()));
 
+-- Deling: eieren kan gi utvalgte kolleger lov til å redigere et kwest.
+-- Alle andre lærere kan fortsatt bare se, starte og kopiere det.
+-- Bare eieren (eller en administrator) kan slette, gjøre privat/offentlig og bestemme hvem det deles med.
+alter table public.quizzes add column if not exists editors uuid[] not null default '{}';
+
+drop policy if exists "quizzes_select" on public.quizzes;
+create policy "quizzes_select" on public.quizzes for select to authenticated
+  using (public.is_approved() and (not is_private or owner = auth.uid() or auth.uid() = any(editors)));
+
+drop policy if exists "quizzes_update" on public.quizzes;
+create policy "quizzes_update" on public.quizzes for update to authenticated
+  using (public.is_approved() and (owner = auth.uid() or public.is_admin() or auth.uid() = any(editors)))
+  with check (public.is_approved() and (owner = auth.uid() or public.is_admin() or auth.uid() = any(editors)));
+
+create or replace function public.quizzes_guard() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  -- auth.uid() er tom når Supabase selv gjør endringen (f.eks. når en bruker slettes).
+  if auth.uid() is null or public.is_admin() then return new; end if;
+  if new.owner is distinct from old.owner then
+    raise exception 'Bare en administrator kan bytte eier på et kwest.';
+  end if;
+  if old.owner is distinct from auth.uid()
+     and (new.editors is distinct from old.editors or new.is_private is distinct from old.is_private) then
+    raise exception 'Bare eieren kan endre deling og privat/offentlig.';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists quizzes_guard on public.quizzes;
+create trigger quizzes_guard before update on public.quizzes
+  for each row execute function public.quizzes_guard();
+
 -- Hjemmelekse: elevene tar et kwest i sitt eget tempo via en lenke.
 -- Ingen navn lagres – bare anonyme svar (riktig/galt og svaret) per spørsmål.
 create table if not exists public.assignments (

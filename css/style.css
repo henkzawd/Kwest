@@ -866,3 +866,12 @@ body.theme-city .sunset.tram-run .sun { left: 53.8%; top: 28%; width: 13.1%; hei
 .split-menu[hidden] { display: none; }
 .split-item { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 10px 12px; border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .split-item:hover, .split-item:focus-visible { background: var(--gold-soft); }
+
+/* «Del med»-vinduet */
+.share-list { display: flex; flex-direction: column; gap: 6px; }
+.share-list .muted { margin: 0; }
+.share-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border: 1.5px solid var(--line); border-radius: 12px; background: #fff; text-align: left; font: inherit; color: var(--ink); }
+.share-hit { cursor: pointer; }
+.share-hit:hover { border-color: var(--gold); }
+.share-who { display: flex; flex-direction: column; min-width: 0; }
+.share-who small { overflow: hidden; text-overflow: ellipsis; }

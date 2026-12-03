@@ -27,13 +27,19 @@ globalThis.fetch = async (input, init = {}) => {
       return reply([{ id: row.id }], 201);
     }
     if (method === 'PATCH') {
-      const row = rows.find(r => r.id === eq('id') && r.owner === user.id); // som tilgangsreglene i databasen
-      if (row) Object.assign(row, JSON.parse(init.body));
+      // Som tilgangsreglene i databasen: eieren og de det er delt med kan endre, bare eieren deling/privat.
+      const row = rows.find(r => r.id === eq('id') && (r.owner === user.id || (r.editors || []).includes(user.id)));
+      const patch = JSON.parse(init.body);
+      if (row && row.owner !== user.id && ('is_private' in patch || 'editors' in patch)) return reply({ message: 'Bare eieren kan endre deling og privat/offentlig.' }, 400);
+      if (row) Object.assign(row, patch);
       return reply(row ? [{ id: row.id }] : []);
     }
-    let list = rows.filter(r => !r.is_private || r.owner === user.id);
+    let list = rows.filter(r => !r.is_private || r.owner === user.id || (r.editors || []).includes(user.id));
     if (eq('id')) list = list.filter(r => r.id === eq('id'));
     if (eq('owner')) list = list.filter(r => r.owner === eq('owner'));
+    const or = url.searchParams.get('or')?.match(/^\(owner\.eq\.([\w-]+),editors\.cs\.\{([\w-]+)\}\)$/);
+    if (url.searchParams.has('or') && !or) return reply({ message: 'bad filter' }, 400);
+    if (or) list = list.filter(r => r.owner === or[1] || (r.editors || []).includes(or[2]));
     const like = url.searchParams.get('title')?.replace(/^ilike\.\*|\*$/g, '');
     if (like) list = list.filter(r => r.title.toLowerCase().includes(like.toLowerCase()));
     return reply(list.map(r => ({ ...r, profiles: { name: r.owner === users['tok-anna'].id ? 'Anna' : 'Bo' } })));
@@ -158,5 +164,17 @@ assert.equal(saved.title, 'Antibiotika 2');
 r = await call('get_kwest', { id: 'ikke-en-id' });
 assert.equal(r.isError, true);
 step('Andre lærere kan ikke endre kwestet');
+
+// 6. Delt med en kollega: kollegaen kan endre innholdet, men ikke gjøre det privat
+saved.editors = [users['tok-bo'].id];
+r = await call('list_kwests', {}, 'tok-bo');
+assert.match(r.content[0].text, /Antibiotika 2.*shared with the teacher, can be edited/s);
+r = await call('update_kwest', { id, title: 'Antibiotika 3', private: true }, 'tok-bo');
+assert.ok(!r.isError, r.content?.[0]?.text);
+assert.equal(saved.title, 'Antibiotika 3');
+assert.ok(!saved.is_private);
+r = await call('get_kwest', { id }, 'tok-bo');
+assert.match(r.content[0].text, /"can_edit": true/);
+step('En kollega kwestet er delt med kan endre det, men ikke gjøre det privat');
 
 console.log('OK – koblingen for Claude virker');
