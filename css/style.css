@@ -446,6 +446,7 @@ select { cursor: pointer; }
 .users th { font-size: .8rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 .users tr.pending { background: #FBF6EA; }
 .users input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--gold-2); }
+.users .approved-cell { gap: 10px; flex-wrap: nowrap; white-space: nowrap; align-items: center; }
 .badge { display: inline-block; margin-left: 8px; background: var(--gold); color: var(--brown); border-radius: 999px; padding: 0 .6em; font-size: .75rem; font-weight: 700; }
 
 /* ---------- Små skjermer ---------- */

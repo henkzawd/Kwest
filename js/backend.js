@@ -93,6 +93,15 @@ function supabaseBackend() {
     async updateFeedback(id, patch) { ok(await client.from('feedback').update(patch).eq('id', id)); },
     async deleteFeedback(id) { ok(await client.from('feedback').delete().eq('id', id)); },
     async updateProfile(id, patch) { ok(await client.from('profiles').update(patch).eq('id', id)); },
+    // Sender e-post til læreren om at de er godkjent / har mistet tilgangen (se api/varsle.js).
+    async notifyTeacher(id) {
+      const { data } = await client.auth.getSession();
+      const res = await fetch('/api/varsle', { method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (data.session?.access_token || '') },
+        body: JSON.stringify({ id }) });
+      const body = await res.json().catch(() => ({}));
+      return { sent: !!body.sent, reason: body.reason || body.error || res.status };
+    },
 
     // Kobling til Claude: læreren godkjenner (eller avviser) at Claude får bruke kontoen.
     async oauthDetails(authorizationId) { return ok(await client.auth.oauth.getAuthorizationDetails(authorizationId)); },
@@ -254,6 +263,7 @@ function demoBackend() {
       write('kwest-demo-sessions', read('kwest-demo-sessions', []).filter(x => x.quiz_id !== id));
     },
     async listProfiles() { return users().map(prof); },
+    async notifyTeacher() { return { sent: false, reason: 'demo' }; },
     async sendFeedback(f) {
       const u = me();
       write('kwest-demo-feedback', [{ id: uid(), created_at: new Date().toISOString(), handled: false, user_id: u?.id || null, ...f }, ...read('kwest-demo-feedback', [])]);

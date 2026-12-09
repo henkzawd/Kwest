@@ -125,13 +125,13 @@ export function zoomImage(src) {
   window.addEventListener('keydown', onKey, true);
 }
 
-export function confirmBox(title, text, okLabel, cancelLabel) {
+export function confirmBox(title, text, okLabel, cancelLabel, okClass = 'danger') {
   return new Promise(resolve => {
     let m;
     const done = v => { m.close(); resolve(v); };
     m = modal(title, h('p', null, text), [
       h('button', { class: 'btn ghost', onclick: () => done(false) }, cancelLabel),
-      h('button', { class: 'btn danger', onclick: () => done(true) }, okLabel),
+      h('button', { class: 'btn ' + okClass, onclick: () => done(true) }, okLabel),
     ]);
   });
 }
