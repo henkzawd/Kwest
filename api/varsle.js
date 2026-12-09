@@ -30,7 +30,7 @@ Du er nå godkjent som lærer i Kwest. Du kan lage egne kwest, bruke kollegenes 
 Logg inn her: ${SITE}/studio
 
 Slik kommer du i gang:
-- Prøv «Lag med AI»: last opp for eksempel forelesningsnotater eller en artikkel, så lager Claude et ferdig kwest med spørsmål og forklaringer.
+- Prøv «Lag med AI». Den bruker Claude (claude.ai), en KI-assistent fra Anthropic, så du trenger en Claude-konto (gratisversjonen holder). Last opp for eksempel forelesningsnotater eller en artikkel, så lager Claude et ferdig kwest med spørsmål og forklaringer. Hvordan du kobler Claude til Kwest, står under «Lag med AI» i Kwest Studio.
 - Under «Alle kwest» finner du kwest som kollegene dine har laget. Dem kan du bruke direkte.
 - Elevene blir med fra mobilen på ${SITE} med koden som vises på skjermen. De trenger ingen konto.
 
@@ -44,7 +44,7 @@ Hilsen Kwest`;
 <p style="margin:24px 0"><a href="${SITE}/studio" style="background:#1d2433;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:bold;display:inline-block">Gå til Kwest Studio</a></p>
 <p><b>Slik kommer du i gang:</b></p>
 <ul>
-<li>Prøv <b>«Lag med AI»</b>: last opp for eksempel forelesningsnotater eller en artikkel, så lager Claude et ferdig kwest med spørsmål og forklaringer.</li>
+<li>Prøv <b>«Lag med AI»</b>. Den bruker <a href="https://claude.ai">Claude</a>, en KI-assistent fra Anthropic, så du trenger en Claude-konto (gratisversjonen holder). Last opp for eksempel forelesningsnotater eller en artikkel, så lager Claude et ferdig kwest med spørsmål og forklaringer. Hvordan du kobler Claude til Kwest, står under «Lag med AI» i Kwest Studio.</li>
 <li>Under <b>«Alle kwest»</b> finner du kwest som kollegene dine har laget. Dem kan du bruke direkte.</li>
 <li>Elevene blir med fra mobilen på <a href="${SITE}">kwestlog.vercel.app</a> med koden som vises på skjermen. De trenger ingen konto.</li>
 </ul>

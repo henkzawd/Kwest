@@ -99,6 +99,10 @@ Kwest sender e-post fra Gmail-kontoen **kwestgiver@gmail.com**: «glemt passord�
    - **Value:** det samme app-passordet (eller et nytt du lager på samme måte).
    - Trykk **Save**. Gå så til **Deployments**, trykk de tre prikkene på den øverste og velg **Redeploy**.
 
+4. **Norsk tekst i «glemt passord»-e-posten:** I Supabase: **Authentication** → **Emails** → **Templates** → **Reset password** (kan hete *Reset Password*).
+   - **Subject:** `Nytt passord til Kwest`
+   - **Body:** slett det som står der. Åpne filen [`supabase/epost-nytt-passord.html`](supabase/epost-nytt-passord.html) her på GitHub, trykk kopier-knappen og lim inn. Trykk **Save**.
+
 Er punkt 3 ikke gjort, virker godkjenning som før, men læreren får ingen e-post. Du får da en melding om å gi beskjed selv.
 
 ## Godt å vite
