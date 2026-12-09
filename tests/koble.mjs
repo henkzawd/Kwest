@@ -99,7 +99,7 @@ try {
   await page.getByRole('button', { name: /Lag med AI/ }).click();
   await page.getByRole('heading', { name: 'Anbefalt: Koble Claude til Kwest' }).waitFor();
   await page.getByText(`http://localhost:${PORT}/mcp`).waitFor();
-  await page.getByText('Uten kobling: kopier og lim inn').click();
+  await page.getByText('Uten kobling (Claude eller ChatGPT): kopier og lim inn').click();
   await page.getByRole('button', { name: 'Kopier instruks' }).waitFor();
   await shot(page, 'k3-studio');
   step('Kwest Studio forklarer koblingen, og den gamle måten finnes fortsatt');
