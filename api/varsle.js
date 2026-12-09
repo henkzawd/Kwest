@@ -88,7 +88,6 @@ export function buildMessage({ from, fromName, to, subject, text, html }) {
     `To: <${cleanHeader(to)}>`,
     `Subject: ${encWord(cleanHeader(subject))}`,
     `Date: ${new Date().toUTCString()}`,
-    `Message-ID: <${Date.now()}.${Math.random().toString(36).slice(2)}@kwestlog.vercel.app>`,
     'MIME-Version: 1.0',
     `Content-Type: multipart/alternative; boundary="${boundary}"`,
     '',
