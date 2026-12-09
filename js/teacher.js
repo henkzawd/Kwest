@@ -1255,6 +1255,26 @@ async function usersView() {
       try { await backend.updateProfile(u.id, { [key]: e.target.checked }); u[key] = e.target.checked; toast('✓', 'ok'); }
       catch (err) { e.target.checked = !e.target.checked; toast(errMsg(err), 'bad'); }
     } });
+  // Godkjenne / fjerne lærer: alltid med bekreftelse, og læreren får e-post om det.
+  const setApproved = async (u, approve, btn) => {
+    const who = u.name || u.email;
+    const ok = await confirmBox(t(approve ? 'users.approveTitle' : 'users.removeTitle'),
+      t(approve ? 'users.approveConfirm' : 'users.removeConfirm', { name: who, email: u.email }),
+      t(approve ? 'users.approve' : 'users.remove'), t('common.cancel'), approve ? 'primary' : 'danger');
+    if (!ok) return;
+    btn.disabled = true;
+    try { await backend.updateProfile(u.id, approve ? { approved: true } : { approved: false, is_admin: false }); }
+    catch (err) { btn.disabled = false; return toast(errMsg(err), 'bad'); }
+    const r = await backend.notifyTeacher(u.id).catch(() => ({ sent: false }));
+    const key = (approve ? 'users.approved' : 'users.removed') + (r.sent ? 'Mail' : r.reason === 'demo' ? 'Done' : 'NoMail');
+    toast(t(key, { name: who }), r.sent || r.reason === 'demo' ? 'ok' : 'bad');
+    usersView();
+  };
+  const approvedCell = u => u.id === me.user.id ? h('span', { class: 'muted' }, '✓')
+    : u.approved
+      ? h('div', { class: 'row approved-cell' }, h('span', null, '✓ ' + t('users.approved')),
+          h('button', { class: 'btn ghost small', onclick: e => setApproved(u, false, e.currentTarget) }, t('users.remove')))
+      : h('button', { class: 'btn primary small', onclick: e => setApproved(u, true, e.currentTarget) }, t('users.approve'));
   shell(h('div', null,
     h('h1', null, t('users.title')),
     h('div', { class: 'invite' }, h('p', null, t('users.invite')),
@@ -1266,8 +1286,8 @@ async function usersView() {
         h('td', null, u.name || '–', u.id === me.user.id ? ' ' + t('users.you') : '', !u.approved ? h('span', { class: 'badge' }, t('users.pending')) : null),
         h('td', null, u.email),
         h('td', null, fmtDate(u.created_at, lang)),
-        h('td', null, toggle(u, 'approved')),
-        h('td', null, toggle(u, 'is_admin'))))))), 'users');
+        h('td', null, approvedCell(u)),
+        h('td', null, u.approved ? toggle(u, 'is_admin') : null)))))), 'users');
 }
 
 if (backend.mode === 'demo') { document.body.classList.add('is-demo'); document.body.append(h('div', { class: 'demo-banner' }, t('demo.banner'))); }

@@ -65,7 +65,7 @@ Claude legger verdiene inn i Kwest og publiserer på nytt.
 
 1. Gå til **https://kwestlog.vercel.app/studio**
 2. Trykk **Lag konto** og lag kontoen din. **Den første kontoen blir automatisk administrator.**
-3. Inviter kolleger: gå til fanen **Brukere**, kopier lenken og send den til dem. Når de har laget konto, huker du av **Godkjent** ved navnet deres.
+3. Inviter kolleger: gå til fanen **Brukere**, kopier lenken og send den til dem. Når de har laget konto, trykker du **Godkjenn** ved navnet deres. De får da en e-post om at de er godkjent (se Del 5). Trykker du **Fjern**, mister de tilgangen og får beskjed om det på e-post.
 
 ## Del 4 – Slå på koblingen til Claude (én gang)
 
@@ -84,9 +84,26 @@ Etterpå kobler hver lærer til selv. Fremgangsmåten står i Kwest Studio under
 
 Får du en feilmelding fra Claude når du trykker **Tillat**, så si fra til Claude her og lim inn feilmeldingen.
 
+## Del 5 – E-post fra Kwest (én gang)
+
+Kwest sender e-post fra Gmail-kontoen **kwestgiver@gmail.com**: «glemt passord», og beskjed til lærere når de blir godkjent eller fjernet.
+
+1. **App-passord:** Logg inn på kwestgiver@gmail.com, gå til **myaccount.google.com/apppasswords** og lag et app-passord (krever at **Totrinnsbekreftelse** er slått på). Du får 16 bokstaver. Ikke del dem med noen.
+2. **Supabase (glemt passord):** **Authentication** → **Emails** → **SMTP Settings** → slå på **Enable Custom SMTP** og fyll inn:
+   - **Sender email** og **Username:** `kwestgiver@gmail.com`
+   - **Sender name:** `Kwest`
+   - **Host:** `smtp.gmail.com` · **Port number:** `465`
+   - **Password:** app-passordet (uten mellomrom). Trykk **Save**.
+3. **Vercel (godkjent/fjernet-e-post):** Gå til https://vercel.com → prosjektet **Kwest** → **Settings** → **Environment Variables**.
+   - **Key:** `GMAIL_APP_PASSWORD`
+   - **Value:** det samme app-passordet (eller et nytt du lager på samme måte).
+   - Trykk **Save**. Gå så til **Deployments**, trykk de tre prikkene på den øverste og velg **Redeploy**.
+
+Er punkt 3 ikke gjort, virker godkjenning som før, men læreren får ingen e-post. Du får da en melding om å gi beskjed selv.
+
 ## Godt å vite
 
-- **Glemt passord:** Supabase sin gratis e-post sender bare til deg selv. Glemmer en kollega passordet, kan du slette brukeren i Supabase (**Authentication** → **Users** → de tre prikkene → *Delete user*), og så lager kollegaen ny konto. Kwestene deres blir liggende (uten navn på). Vil dere ha ordentlig «glemt passord»-e-post, kan Claude hjelpe med å koble til en e-posttjeneste senere.
+- **Glemt passord:** Lærerne trykker **Glemt passord?** på innloggingssiden og får en lenke på e-post (krever Del 5). Gmail kan sende rundt 500 e-poster om dagen, som er mer enn nok.
 - **Hvor mange elever:** Kwest er testet med 60 samtidige elever og holder seg innenfor gratisgrensene til Supabase (200 tilkoblinger og 100 meldinger i sekundet). Skal dere over ca. 80–100 elever i samme spill, si fra til Claude først.
 - **Plass til bilder og lyd:** 1 GB gratis – det rekker til tusenvis av bilder og lydklipp.
 - **Gratisprosjekter som ikke brukes på 7 dager** settes på pause av Supabase. Da logger du inn på supabase.com og trykker **Restore project**. Ingenting går tapt.

@@ -548,6 +548,26 @@ try {
     });
     if (blocked !== 2) throw new Error('Lærer uten tilgang kunne endre kwestet');
     step('Lærer som ikke er delt med kan bare se og kopiere');
+
+    // Godkjenne og fjerne lærere: alltid med «Er du sikker?»
+    await as('admin');
+    await sp.goto(URL0 + 'studio.html#/brukere');
+    const nils = sp.locator('tr', { hasText: 'Nils Ny' });
+    await nils.getByRole('button', { name: 'Godkjenn' }).click();
+    await sp.getByText('Vil du godkjenne Nils Ny (ny@skole.no) som lærer?').waitFor();
+    await shot(sp, '41-godkjenn-laerer');
+    await sp.locator('.modal-actions').getByRole('button', { name: 'Avbryt' }).click();
+    if (await sp.evaluate(() => JSON.parse(localStorage.getItem('kwest-demo-users')).find(u => u.id === 'ny').approved)) throw new Error('Godkjent uten bekreftelse');
+    await nils.getByRole('button', { name: 'Godkjenn' }).click();
+    await sp.locator('.modal-actions').getByRole('button', { name: 'Godkjenn' }).click();
+    await sp.getByText('Nils Ny er godkjent.').waitFor();
+    await sp.locator('tr', { hasText: 'Nils Ny' }).getByRole('button', { name: 'Fjern' }).click();
+    await sp.getByText('Vil du fjerne Nils Ny (ny@skole.no) som lærer?').waitFor();
+    await sp.locator('.modal-actions').getByRole('button', { name: 'Fjern' }).click();
+    await sp.getByText('Nils Ny er fjernet.').waitFor();
+    await sp.locator('tr', { hasText: 'Nils Ny' }).getByRole('button', { name: 'Godkjenn' }).waitFor();
+    await shot(sp, '42-brukere');
+    step('Godkjenne og fjerne lærer krever bekreftelse');
     await sctx.close();
   }
 
