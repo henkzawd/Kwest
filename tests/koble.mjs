@@ -45,6 +45,10 @@ try {
     if (url.pathname === '/auth/v1/oauth/authorizations/auth-123') {
       return send({ authorization_id: 'auth-123', redirect_uri: 'https://claude.ai/api/mcp/auth_callback', client: { id: 'c1', name: 'Claude' }, user: { id: USER.id, email: USER.email }, scope: 'email' });
     }
+    // En app som kaller seg «Claude», men som sender tilgangen til et annet nettsted.
+    if (url.pathname === '/auth/v1/oauth/authorizations/auth-evil') {
+      return send({ authorization_id: 'auth-evil', redirect_uri: 'https://claude-hjelp.example/callback', client: { id: 'c2', name: 'Claude' }, user: { id: USER.id, email: USER.email }, scope: 'email' });
+    }
     if (url.pathname === '/auth/v1/oauth/authorizations/auth-123/consent') {
       const { action } = JSON.parse(req.postData());
       decisions.push(action);
@@ -79,6 +83,8 @@ try {
   await page.getByRole('button', { name: 'Logg inn' }).click();
   await page.getByRole('heading', { name: 'Gi Claude tilgang til Kwest?' }).waitFor();
   await page.getByText('anna@skole.no').waitFor();
+  await page.locator('.connect-dest', { hasText: 'claude.ai' }).waitFor();
+  if (await page.locator('.connect-warn').count()) throw new Error('Advarsel vist for ekte Claude');
   await shot(page, 'k2-godkjenn');
   step('Læreren logger inn og ser hva Claude ber om');
 
@@ -92,6 +98,15 @@ try {
   await page.waitForURL(/error=access_denied/);
   if (decisions.join() !== 'approve,deny') throw new Error('Uventede valg: ' + decisions.join());
   step('«Avbryt» sender avslag tilbake til Claude');
+
+  // Falsk «Claude»: siden viser hvor tilgangen egentlig går, advarer, og «Avbryt» er hovedknappen.
+  await page.goto(URL0 + 'koble.html?authorization_id=auth-evil');
+  await page.locator('.connect-warn', { hasText: 'Dette er ikke Claude' }).waitFor();
+  await page.locator('.connect-dest.warn', { hasText: 'claude-hjelp.example' }).waitFor();
+  if (await page.locator('.btn.primary', { hasText: 'Tillat' }).count()) throw new Error('«Tillat» skal ikke være hovedknapp for ukjente apper');
+  if (!(await page.locator('.btn.primary', { hasText: 'Avbryt' }).count())) throw new Error('«Avbryt» skal være hovedknapp for ukjente apper');
+  await shot(page, 'k2b-falsk-claude');
+  step('En app som bare later som den er Claude, får en tydelig advarsel');
 
   // Kwest Studio viser den nye fremgangsmåten i KI-vinduet.
   await page.goto(URL0 + 'studio.html');

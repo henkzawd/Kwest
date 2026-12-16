@@ -5,6 +5,11 @@ import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
+const { csvCell } = await import('../js/util.js');
+// Regneark: elevtekst som ser ut som en Excel-formel blir vanlig tekst; vanlige tall beholdes.
+for (const [inn, ut] of [['=HYPERLINK("x")', `"'=HYPERLINK(""x"")"`], ['+47 999', "'+47 999"], ['@sum', "'@sum"], ['-5', '-5'], ['-3,5', '-3,5'], ['Ola', 'Ola']]) {
+  if (csvCell(inn) !== ut) throw new Error(`csvCell(${inn}) ga ${csvCell(inn)}, ventet ${ut}`);
+}
 
 const PORT = 8123;
 const ROOT = new URL('..', import.meta.url).pathname;
@@ -20,7 +25,7 @@ quizObj.questions[2].discuss = true; // flervalg: diskuter og stem igjen
 const diagram = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="#fff"/><g stroke="#333" stroke-width="4" fill="none"><rect x="60" y="40" width="130" height="100" rx="20" fill="#E9C9CF"/><rect x="210" y="40" width="130" height="100" rx="20" fill="#C9D9E9"/><rect x="60" y="160" width="130" height="110" rx="20" fill="#D99AA6"/><rect x="210" y="160" width="130" height="110" rx="20" fill="#9AB6D9"/></g><g font-family="sans-serif" font-size="22" text-anchor="middle"><text x="125" y="97">Atrium</text><text x="275" y="97">Atrium</text><text x="125" y="222">Ventrikkel</text><text x="275" y="222">Ventrikkel</text></g></svg>');
 quizObj.questions[2].explanationImage = diagram;
 quizObj.questions[6].explanationImage = diagram; // tallsvar: forklaringen står ved siden av
-quizObj.settings = { ...(quizObj.settings || {}), finale: true }; // siste poenggivende spørsmål teller dobbelt
+quizObj.settings = { ...(quizObj.settings || {}), finale: true, confidence: true }; // siste poenggivende spørsmål teller dobbelt; «hvor sikker er du?» er på
 const quizJson = JSON.stringify(quizObj);
 const errors = [];
 const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` }); };
@@ -173,10 +178,14 @@ try {
   // 3: flervalg – Ola riktig (4), Kari feil (2)
   await waitQ();
   await p1.locator('.pbtn').nth(0).waitFor();
+  await p1.locator('.pq-text', { hasText: 'kamre' }).waitFor();
+  step('Spørsmålsteksten vises også på mobilen');
   await shot(host, '11-sporsmal');
   await shot(p1, '12-mobil-svar');
   if (!(await host.locator('.audio-box audio').count())) throw new Error('Mangler lyd på storskjermen');
   await p1.locator('.pbtn', { hasText: '4' }).click();
+  await p1.locator('.sure-box').waitFor();
+  await shot(p1, '12a-mobil-sikker');
   await p2.locator('.pbtn', { hasText: '2' }).click();
   // Diskusjonsspørsmål: ingen fasit ennå, elevene diskuterer og stemmer igjen
   await host.locator('.discuss').waitFor();
@@ -187,9 +196,27 @@ try {
   await host.getByRole('button', { name: /Stem igjen/ }).click();
   await p1.getByText('Stem igjen!').waitFor();
   await host.locator('.sunset').waitFor({ timeout: 8000 });
+  // Forfalsket svar i Karis navn (uten gyldig signatur) skal ikke telle.
+  const kariId = await p2.evaluate(() => JSON.parse(sessionStorage.getItem('kwest-player')).id);
+  await p1.evaluate(({ pin, id }) => {
+    const bc = new BroadcastChannel('kwest-' + pin + '-inn');
+    bc.postMessage({ event: 'answer', payload: { id, qi: 2, round: 2, value: 0 } });
+    bc.postMessage({ event: 'answer', payload: { id, qi: 2, round: 2, value: 0, s: 'AAAAforfalsket' } });
+  }, { pin, id: kariId });
+  await host.waitForTimeout(600);
+  const hostState = await host.evaluate(() => JSON.parse(sessionStorage.getItem(Object.keys(sessionStorage).find(k => k.startsWith('kwest-host-')))));
+  if (hostState.answers[kariId]) throw new Error('Et forfalsket svar ble godtatt');
+  if (!hostState.players[kariId]?.k) throw new Error('Kari mangler signaturnøkkel');
+  step('Forfalsket svar i en annen elevs navn blir avvist');
   await p1.locator('.pbtn', { hasText: '4' }).click();
   await p2.locator('.pbtn', { hasText: '2' }).click();
+  // Hvor sikker er du? Ola 9, Kari 2 → snitt 5,5 på storskjermen
+  await p1.locator('.sure-step', { hasText: /^9$/ }).click();
+  await p2.locator('.sure-step', { hasText: /^2$/ }).click();
+  await p1.getByText('Takk!').waitFor();
   await host.locator('.tiles.revealed').waitFor();
+  await host.locator('.sure-meter', { hasText: '5,5' }).waitFor();
+  step('«Hvor sikker er du?»: elevene svarer 1–10, og snittet vises på fasitskjermen');
   await host.locator('.before-after').waitFor();
   if (!(await host.locator('.tile-first').count())) throw new Error('Mangler første runde i svarkortene');
   step('Diskusjonsspørsmål: to runder med «før → etter» på storskjermen');
@@ -433,6 +460,8 @@ try {
   const [sumDl] = await Promise.all([host.waitForEvent('download'), host.getByRole('button', { name: /Last ned \(Excel\)/ }).click()]);
   const sumCsv = readFileSync(await sumDl.path(), 'utf8');
   if (!sumCsv.includes('Prosent riktige') || /Ola|Kari/.test(sumCsv)) throw new Error('Feil i oppsummeringsfil:\n' + sumCsv);
+  if (!(await host.locator('.sum-item .hw-row', { hasText: 'Snittsikkerhet: 5,5 av 10' }).count())) throw new Error('Mangler snittsikkerhet i resultatene');
+  if (!/Snittsikkerhet \(1–10\)/.test(sumCsv) || !/;5,5\r?$/m.test(sumCsv)) throw new Error('Mangler snittsikkerhet i oppsummeringsfilen:\n' + sumCsv);
   // Fra kortet: bare resultatene for dette kwestet
   await host.locator('.sum-item .sum-title').click();
   await host.waitForURL(/#\/resultater\/.+/);

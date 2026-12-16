@@ -27,7 +27,10 @@ try {
   await host.getByPlaceholder('Passord').fill('hemmelig123');
   await host.locator('form button[type=submit]').click();
   await host.getByRole('button', { name: /Importer/ }).click();
-  await host.locator('.modal textarea').fill(readFileSync(ROOT + 'eksempler/eksempel-kwest.json', 'utf8'));
+  // «Hvor sikker er du?» er på, så elevene sender én melding ekstra per spørsmål.
+  const quiz = JSON.parse(readFileSync(ROOT + 'eksempler/eksempel-kwest.json', 'utf8'));
+  quiz.settings = { ...(quiz.settings || {}), confidence: true };
+  await host.locator('.modal textarea').fill(JSON.stringify(quiz));
   await host.locator('.modal').getByRole('button', { name: 'Importer' }).click();
   await host.getByRole('button', { name: '▶ Start' }).click();
   await host.locator('.th-pin').waitFor();
@@ -35,8 +38,10 @@ try {
 
   const bots = await ctx.newPage();
   await bots.goto(URL0 + 'tests/blank.html').catch(() => {});
-  await bots.evaluate(({ pin, N }) => {
-    window.stats = { perSec: {}, kinds: {}, accepted: 0, answered: 0, results: 0 };
+  await bots.evaluate(async ({ pin, N }) => {
+    // Hver simulert elev signerer svarene sine, akkurat som en ekte mobil.
+    const sign = await import('/js/sign.js');
+    window.stats = { perSec: {}, kinds: {}, accepted: 0, answered: 0, results: 0, sure: 0 };
     const count = (n, k) => { const s = Math.floor(performance.now() / 1000); stats.perSec[s] = (stats.perSec[s] || 0) + n; const o = (stats.kinds[s] ||= {}); o[k] = (o[k] || 0) + n; };
     // Lærerens «inn»-kanal teller som mottatt hos læreren
     const spy = new BroadcastChannel('kwest-' + pin + '-inn');
@@ -44,7 +49,9 @@ try {
     const spyOut = new BroadcastChannel('kwest-' + pin);
     spyOut.onmessage = e => count(1, 'ut:' + e.data.event + ':' + (e.data.payload.phase || '')); // læreren sendte én melding (leveres til alle elever, telles under)
     for (let i = 0; i < N; i++) {
-      const id = 'bot' + i;
+      const me = await sign.newIdentity();
+      const id = me.id;
+      const signer = await sign.signer(me.priv);
       const out = new BroadcastChannel('kwest-' + pin);
       const inn = new BroadcastChannel('kwest-' + pin + '-inn');
       let qi = -1, phase = 'lobby';
@@ -66,12 +73,17 @@ try {
           else if (q.type === 'slider') v = q.min + ((i * 7) % (q.max - q.min));
           else if (q.type === 'order') v = [0, 1, 2, 3].sort(() => Math.random() - .5);
           else v = i % (q.labels ? q.labels.length : 2);
-          setTimeout(() => { inn.postMessage({ event: 'answer', payload: { id, qi, value: v } }); stats.answered++; }, 3000 + 500 + Math.random() * 6000);
+          const myQi = qi;
+          setTimeout(async () => {
+            inn.postMessage({ event: 'answer', payload: { id, qi: myQi, round: 1, value: v, s: await signer([pin, 'answer', myQi, 1, v]) } });
+            stats.answered++;
+            if (q.sure) setTimeout(async () => { const c = 1 + (i % 10); inn.postMessage({ event: 'sure', payload: { id, qi: myQi, round: 1, v: c, s: await signer([pin, 'sure', myQi, 1, c]) } }); stats.sure++; }, 800 + Math.random() * 1500);
+          }, 3000 + 500 + Math.random() * 6000);
         }
         if (event === 'state' && payload.phase === 'podium' && payload.results?.[id]) stats.results++;
       };
       // Elevene kommer inn i løpet av ca. 20 sekunder, slik det skjer i et klasserom.
-      setTimeout(() => inn.postMessage({ event: 'join', payload: { id, name: 'Elev ' + (i + 1) } }), Math.random() * 20000);
+      setTimeout(() => inn.postMessage({ event: 'join', payload: { id, name: 'Elev ' + (i + 1), k: me.pub } }), Math.random() * 20000);
     }
   }, { pin, N });
   await host.locator('.team-pick select').selectOption('4');
@@ -93,7 +105,7 @@ try {
   const stats = await bots.evaluate(() => window.stats);
   const peak = Math.max(...Object.values(stats.perSec));
   const total = Object.values(stats.perSec).reduce((a, b) => a + b, 0);
-  console.log(`Elever godtatt: ${stats.accepted}/${N}, svar sendt: ${stats.answered}, fikk sluttresultat: ${stats.results}/${N}`);
+  console.log(`Elever godtatt: ${stats.accepted}/${N}, svar sendt: ${stats.answered}, sikkerhet sendt: ${stats.sure}, fikk sluttresultat: ${stats.results}/${N}`);
   const top = Object.entries(stats.perSec).sort((a, b) => b[1] - a[1]).slice(0, 4);
   for (const [sec, n] of top) console.log('  ', n, JSON.stringify(stats.kinds[sec]));
   console.log(`Meldinger: totalt ${total}, travleste sekund ${peak}/s (gratisgrense 100/s)`);
