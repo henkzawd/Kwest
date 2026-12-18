@@ -107,7 +107,7 @@ Er punkt 3 ikke gjort, virker godkjenning som før, men læreren får ingen e-po
 
 5. **Slå på e-postbekreftelse igjen** (anbefalt, når punkt 2 er gjort). Da må den som lager en konto, bekrefte at e-postadressen faktisk er deres. Ellers kan hvem som helst lage en konto med en kollegas navn og e-postadresse, og du kan komme til å godkjenne feil person.
    - **Authentication** → **Sign In / Providers** → **Email**. Slå på **Confirm email** og trykk **Save**.
-   - **Norsk tekst i bekreftelses-e-posten:** **Authentication** → **Emails** → **Templates** → **Confirm signup**.
+   - **Norsk tekst i bekreftelses-e-posten:** **Authentication** → **Emails** → **Templates** → **Confirm sign up**.
      - **Subject:** `Bekreft e-postadressen din i Kwest`
      - **Body:** slett det som står der. Åpne filen [`supabase/epost-bekreft-konto.html`](supabase/epost-bekreft-konto.html) her på GitHub, trykk kopier-knappen og lim inn. Trykk **Save**.
    - Kontoer som allerede finnes, påvirkes ikke.
