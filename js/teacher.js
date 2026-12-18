@@ -1,5 +1,5 @@
 // Lærersiden: innlogging, oversikt over kwest, redigering, import/AI og brukeradministrasjon.
-import { h, svg, clear, debounce, modal, confirmBox, toast, readImage, download, copyText, fmtDate, baseUrl, uid } from './util.js';
+import { h, svg, clear, debounce, modal, confirmBox, toast, readImage, download, copyText, fmtDate, baseUrl, uid, csvCell } from './util.js';
 import { t, lang, langButton } from './i18n.js';
 import { backend } from './backend.js';
 import { SHAPES, answerStyle, applyTheme, themeOf, THEMES, TYPES, TYPE_ICONS, TIMES, DISCUSS_TYPES, SCORED, colorIndex, newQuestion, emptyQuiz, normalizeQuiz, exportQuiz, validateQuiz, READ_TIMES, DEFAULT_READ_TIME, readTime, SOUNDTRACKS, soundtrack } from './game.js';
@@ -824,7 +824,7 @@ function imageBox(q, ro, key = 'image') {
     ondragover: e => { e.preventDefault(); box.classList.add('drag'); },
     ondragleave: () => box.classList.remove('drag'),
     ondrop: e => { e.preventDefault(); box.classList.remove('drag'); const f = e.dataTransfer.files[0]; if (f) setImage(q, f, key); },
-  }, h('span', { class: 'img-plus' }, icon('image', exp ? 20 : 30)), h('span', null, t(exp ? 'ed.expImageHint' : 'ed.imageHint')), input);
+  }, h('span', { class: 'img-plus' }, icon('image', exp ? 20 : 30)), h('span', null, t(exp ? 'ed.expImageHint' : 'ed.imageHint'), h('small', { class: 'img-note' }, t('ed.noPatient'))), input);
   return box;
 }
 
@@ -1096,6 +1096,9 @@ function hwStats(a) {
   }).filter(x => x.q.type !== 'info' && x.q.type !== 'scoreboard');
 }
 
+// Snittsikkerhet med én desimal (norsk: komma).
+const fmtSure = n => Number(n).toLocaleString(lang === 'en' ? 'en' : 'nb', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
 function hwRow(x, full) {
   const text = (x.i + 1) + '. ' + (x.q.text || t('type.' + x.q.type));
   return h('div', { class: 'hw-row' + (full ? ' full' : '') },
@@ -1104,6 +1107,7 @@ function hwRow(x, full) {
       x.scored ? h('span', { class: 'hw-pct', style: { '--p': x.pct + '%' } }, h('span', null, x.n ? x.pct + ' %' : '–')) : h('span', { class: 'muted small-text' }, t('hw.nAnswers', { n: x.n }))),
     (full || !x.scored) && x.answers.length ? h('p', { class: 'small-text muted' }, (x.scored ? t('review.wrong') : t('hw.answers')) + ': ',
       x.answers.map((w, k) => [k ? ', ' : '', h('b', null, w.text), ' (' + w.n + ')'])) : null,
+    x.sure ? h('p', { class: 'small-text muted' }, '🎯 ' + t('sum.sure', { n: fmtSure(x.sure) })) : null,
     full && x.correct ? h('p', { class: 'small-text' }, '✓ ' + t('host.correctAnswer') + ': ', h('b', null, x.correct)) : null,
     full && x.q.explanation ? h('p', { class: 'small-text' }, '📖 ' + x.q.explanation) : null);
 }
@@ -1140,7 +1144,7 @@ function sessionStats(r) {
   return (r.summary?.questions || []).map(x => {
     const scored = typeof x.ok === 'number';
     return { q: { type: x.type, text: x.text, explanation: x.explanation }, i: x.i, scored, n: x.n || 0, ok: x.ok || 0, none: x.none || 0,
-      pct: x.n ? Math.round(100 * (x.ok || 0) / x.n) : 0, answers: x.answers || [], correct: x.correct || '' };
+      pct: x.n ? Math.round(100 * (x.ok || 0) / x.n) : 0, answers: x.answers || [], correct: x.correct || '', sure: x.sure || null };
   });
 }
 
@@ -1171,10 +1175,11 @@ function sessionItem(r, showTitle, refresh) {
 
 // Oppsummeringen som regneark (åpnes i Excel). Bare samlede tall – ingen navn.
 function downloadSession(r, stats) {
-  const esc = v => { const s = String(v ?? ''); return /[";\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-  const head = [t('sum.colNr'), t('sum.colQuestion'), t('sum.colType'), t('sum.colAnswers'), t('sum.colPct'), t('sum.colNone'), t('host.correctAnswer'), t('sum.colCommon')];
+  const esc = csvCell;
+  const hasSure = stats.some(x => x.sure);
+  const head = [t('sum.colNr'), t('sum.colQuestion'), t('sum.colType'), t('sum.colAnswers'), t('sum.colPct'), t('sum.colNone'), t('host.correctAnswer'), t('sum.colCommon'), ...(hasSure ? [t('sum.colSure')] : [])];
   const rows = stats.map(x => [x.i + 1, x.q.text || t('type.' + x.q.type), t('type.' + x.q.type), x.n, x.scored ? x.pct : '', x.scored ? x.none : '', x.correct,
-    x.answers.map(w => `${w.text} (${w.n})`).join(', ')]);
+    x.answers.map(w => `${w.text} (${w.n})`).join(', '), ...(hasSure ? [x.sure ? fmtSure(x.sure) : ''] : [])]);
   const csv = '\ufeff' + [head, ...rows].map(row => row.map(esc).join(';')).join('\r\n');
   const name = (r.title || 'kwest').replace(/[^\wæøåÆØÅ\- ]+/g, '').trim().replace(/\s+/g, '-');
   download(`${name}-oppsummering-${String(r.played_at).slice(0, 10)}.csv`, csv, 'text/csv;charset=utf-8');
@@ -1208,7 +1213,9 @@ function settingsDialog() {
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: q.settings.leaderboard, onchange: e => { q.settings.leaderboard = e.target.checked; changed(); } }), t('ed.leaderboard')),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: q.settings.shuffle, onchange: e => { q.settings.shuffle = e.target.checked; changed(); } }), t('ed.shuffle')),
     h('label', { class: 'check top' }, h('input', { type: 'checkbox', checked: !!q.settings.finale, onchange: e => { q.settings.finale = e.target.checked; changed(); } }),
-      h('span', null, h('b', null, t('ed.finale')), h('small', { class: 'muted block' }, t('ed.finaleHelp'))))));
+      h('span', null, h('b', null, t('ed.finale')), h('small', { class: 'muted block' }, t('ed.finaleHelp')))),
+    h('label', { class: 'check top' }, h('input', { type: 'checkbox', checked: !!q.settings.confidence, onchange: e => { q.settings.confidence = e.target.checked; changed(); } }),
+      h('span', null, h('b', null, '🎯 ' + t('ed.confidence')), h('small', { class: 'muted block' }, t('ed.confidenceHelp'))))));
   desc.addEventListener('input', () => { q.description = desc.value; changed(); });
 }
 

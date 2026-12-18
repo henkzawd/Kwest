@@ -7,6 +7,7 @@ import { SHAPES, TEAM_COLORS, REACTIONS, colorIndex, answerStyle, units, gainUni
 import { wordmark, questionSvg, exclamationSvg, landscape, setFavicon } from './logo.js';
 import { hikerSvg } from './hikers.js';
 import { citizenSvg } from './city.js';
+import { canSign, newIdentity, signer } from './sign.js';
 
 setFavicon();
 const app = document.getElementById('app');
@@ -16,6 +17,8 @@ const S = {
   name: (() => { try { return localStorage.getItem('kwest-name') || ''; } catch { return ''; } })(),
   id: null, ch: null, joined: false, view: null, state: null,
   answered: '', myAnswer: null, score: 0, timer: null, lost: false,
+  priv: null, pub: null, sign: null, // mobilens egen signatur (se sign.js)
+  sure: null, // { key, v }: hvor sikker eleven var på svaret sitt
 };
 // Et svar gjelder ett spørsmål i én runde («stem igjen» gir runde 2).
 const akey = st => st.qi + ':' + (st.round || 1);
@@ -27,7 +30,7 @@ function myTeam() {
 // Gjenoppta samme spill hvis eleven laster siden på nytt.
 try {
   const saved = JSON.parse(sessionStorage.getItem('kwest-player'));
-  if (saved && (!S.pin || saved.pin === S.pin)) Object.assign(S, { pin: saved.pin, name: saved.name, id: saved.id });
+  if (saved && (!S.pin || saved.pin === S.pin)) Object.assign(S, { pin: saved.pin, name: saved.name, id: saved.id, priv: saved.priv || null, pub: saved.pub || null });
 } catch { /* ignorer */ }
 
 function rerender() { if (S.view) S.view(); }
@@ -147,9 +150,32 @@ function discussView(st) {
 }
 
 // ---------- Tilkobling ----------
-function connect() {
+// Mobilen lager sin egen nøkkel første gang, og id-en regnes ut fra den. Da kan ingen andre svare i elevens navn.
+async function ensureIdentity() {
+  if (canSign()) {
+    try {
+      if (!S.id || !S.pub || !S.priv) Object.assign(S, await newIdentity());
+      S.sign ||= await signer(S.priv);
+      return;
+    } catch { S.priv = S.pub = S.sign = null; }
+  }
   S.id ||= uid();
+}
+// Signerer en melding til storskjermen (gir tom signatur hvis mobilen ikke kan signere).
+async function signed(event, data) {
+  if (!S.sign) return '';
+  try { return await S.sign([S.pin, event, ...data]); } catch { return ''; }
+}
+function saveMe() {
+  sessionStorage.setItem('kwest-player', JSON.stringify({ pin: S.pin, name: S.name, id: S.id, priv: S.priv, pub: S.pub }));
+}
+function sendJoin() {
+  S.inbox?.send('join', { id: S.id, name: S.name, ...(S.pub ? { k: S.pub } : {}) });
+}
+
+async function connect() {
   message(() => t('join.connecting'), null, { icon: h('div', { class: 'spinner' }), bar: false });
+  await ensureIdentity();
   if (S.ch) S.ch.close();
   const ch = backend.channel(S.pin);
   S.ch = ch;
@@ -167,7 +193,7 @@ function connect() {
     if (!p.ok) {
       ch.close(); S.ch = null; S.joined = false;
       sessionStorage.removeItem('kwest-player');
-      if (p.error === 'taken') { S.id = uid(); return joinView(t('join.taken')); }
+      if (p.error === 'taken') { S.id = S.priv = S.pub = S.sign = null; return joinView(t('join.taken')); }
       return joinView(t('join.locked'));
     }
     S.joined = true;
@@ -175,7 +201,7 @@ function connect() {
     // Anonyme navn: læreren har gitt eleven et nytt navn (tegn skjermen på nytt så navnet oppdateres).
     if (p.name && p.name !== S.name) { S.name = String(p.name).slice(0, 24); S.state = null; }
     if (p.answered && p.state) S.answered = akey(p.state);
-    sessionStorage.setItem('kwest-player', JSON.stringify({ pin: S.pin, name: S.name, id: S.id }));
+    saveMe();
     keepAwake();
     onState(p.state);
   });
@@ -192,7 +218,7 @@ function connect() {
   ch.subscribe(status => {
     if (status === 'SUBSCRIBED') {
       S.lost = false;
-      S.inbox.send('join', { id: S.id, name: S.name });
+      sendJoin();
       if (S.joined) rerender();
     } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
       if (S.joined && S.ch === ch) { S.lost = true; rerender(); }
@@ -216,7 +242,7 @@ async function keepAwake() {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && S.joined) {
     keepAwake();
-    S.inbox?.send('join', { id: S.id, name: S.name }); // be om oppdatert status
+    sendJoin(); // be om oppdatert status
   }
 });
 
@@ -254,9 +280,9 @@ function onState(st) {
     case 'intro':
       // Spørsmålet starter av seg selv når «Gjør deg klar» er ferdig (sparer en melding per spørsmål).
       if (st.q) S.introTimer = setTimeout(() => { if (S.state === st) onState({ ...st, phase: 'question' }); }, st.startsIn || 0);
-      if (st.round === 2) return message(() => t('play.revote'), () => t('play.revoteText'), { icon: h('div', { class: 'big-mark pulse' }, '💬') });
-      if (st.q?.finale) return message(() => t('play.finale'), () => t('play.finaleText'), { icon: h('div', { class: 'big-mark pulse' }, questionSvg(110)), cls: 'finale' });
-      return message(() => t('play.getReady'), () => t('play.question', { n: st.qi + 1, total: st.total }), { icon: h('div', { class: 'big-mark pulse' }, questionSvg(110)) });
+      if (st.round === 2) return message(() => t('play.revote'), () => t('play.revoteText'), { icon: h('div', { class: 'big-mark pulse' }, '💬'), extra: qText(st) });
+      if (st.q?.finale) return message(() => t('play.finale'), () => t('play.finaleText'), { icon: h('div', { class: 'big-mark pulse' }, questionSvg(110)), cls: 'finale', extra: qText(st) });
+      return message(() => t('play.getReady'), () => t('play.question', { n: st.qi + 1, total: st.total }), { icon: h('div', { class: 'big-mark pulse' }, questionSvg(110)), extra: qText(st) });
     case 'info': return message(() => t('play.lookScreen'), null, { icon: h('div', { class: 'big-mark' }, questionSvg(90)) });
     case 'question':
       if (S.answered === akey(st)) return sent();
@@ -272,13 +298,48 @@ function sendAnswer(value) {
   if (S.answered === akey(S.state)) return;
   S.answered = akey(S.state);
   S.myAnswer = value;
-  S.inbox?.send('answer', { id: S.id, qi: S.state.qi, round: S.state.round || 1, value });
+  const qi = S.state.qi, round = S.state.round || 1;
+  signed('answer', [qi, round, value]).then(sig => S.inbox?.send('answer', { id: S.id, qi, round, value, s: sig }));
   if (navigator.vibrate) navigator.vibrate(30);
   sent();
 }
 
 function sent() {
-  message(() => t('play.sent'), () => t('play.waitOthers'), { icon: h('div', { class: 'spinner' }) });
+  const st = S.state;
+  const ask = st?.q?.sure && S.answered === akey(st);
+  message(() => t('play.sent'), () => t('play.waitOthers'), { icon: h('div', { class: 'spinner' }), extra: ask ? sureBox(st) : null });
+  S.view = sent;
+}
+
+// Spørsmålsteksten på mobilen (også nyttig for dem som sitter langt bak eller ser dårlig).
+function qText(st) {
+  const text = String(st?.q?.text || '').trim();
+  return text ? h('p', { class: 'pq-text', style: { fontSize: text.length > 140 ? '1rem' : text.length > 70 ? '1.1rem' : '1.25rem' } }, text) : null;
+}
+
+// «Hvor sikker er du?» etter svaret: 1 = ren gjetning, 10 = helt sikker. Frivillig, og påvirker ikke poengene.
+function sureBox(st) {
+  const key = akey(st);
+  const chosen = S.sure?.key === key ? S.sure.v : null;
+  return h('div', { class: 'sure-box' },
+    h('p', { class: 'sure-q' }, t('play.sureQ')),
+    h('div', { class: 'sure-scale' + (chosen ? ' done' : ''), role: 'group', 'aria-label': t('play.sureQ') },
+      Array.from({ length: 10 }, (_, i) => i + 1).map(v => h('button', {
+        type: 'button', class: 'sure-step' + (chosen && v <= chosen ? ' fill' : '') + (chosen === v ? ' on' : ''),
+        disabled: chosen !== null, 'aria-pressed': String(chosen === v), onclick: () => sendSure(st, v),
+      }, v))),
+    h('div', { class: 'sure-ends' }, h('span', null, t('play.sureLow')), h('span', null, t('play.sureHigh'))),
+    h('p', { class: 'sure-note' }, chosen ? t('play.sureThanks') : t('play.sureOptional')));
+}
+
+function sendSure(st, v) {
+  const key = akey(st);
+  if (S.sure?.key === key || S.answered !== key) return;
+  S.sure = { key, v };
+  const qi = st.qi, round = st.round || 1;
+  signed('sure', [qi, round, v]).then(sig => S.inbox?.send('sure', { id: S.id, qi, round, v, s: sig }));
+  if (navigator.vibrate) navigator.vibrate(15);
+  sent();
 }
 
 function answerView(st) {
@@ -293,7 +354,7 @@ function answerView(st) {
   const tick = () => { timeEl.textContent = Math.max(0, Math.ceil((deadline - Date.now()) / 1000)); };
   tick();
   S.timer = setInterval(tick, 250);
-  frame(h('div', { class: 'answer-wrap' }, h('div', { class: 'pq-head' }, h('span', null, t('play.question', { n: st.qi + 1, total: st.total })), timeEl), body), { bar: true, cls: 'answering' });
+  frame(h('div', { class: 'answer-wrap' }, h('div', { class: 'pq-head' }, h('span', null, t('play.question', { n: st.qi + 1, total: st.total })), timeEl), qText(st), body), { bar: true, cls: 'answering' });
 }
 
 // Det eleven har gjort så langt på spørsmålet (rekkefølge, valg, tekst). Tas vare på hvis skjermen

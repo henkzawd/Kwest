@@ -62,6 +62,12 @@ function loginView() {
   email.focus();
 }
 
+// Nettstedet som får tilgangen (der læreren sendes etter «Tillat»).
+export function destinationHost(d) {
+  try { return new URL(d?.redirect_uri || '').hostname.toLowerCase(); } catch { return ''; }
+}
+export const isClaudeHost = host => /(^|\.)claude\.(ai|com)$/.test(host || '');
+
 function doneView(url, approved) {
   page(h('div', { class: 'spinner' }), h('p', null, approved ? t('conn.back') : t('conn.denied')));
   location.replace(url);
@@ -73,7 +79,11 @@ async function consentView(me) {
   try { d = await backend.oauthDetails(authId); }
   catch (e) { return page(exclamationSvg(70), h('h1', null, t('conn.failTitle')), h('p', null, t('conn.failText')), h('p', { class: 'form-error' }, errMsg(e))); }
   if (d?.redirect_url) return doneView(d.redirect_url, true); // allerede godkjent tidligere
-  const client = d?.client?.name || 'Claude';
+  // Hvor tilgangen sendes etter «Tillat». Alle kan registrere en app og kalle den «Claude»,
+  // så vi viser alltid adressen og advarer tydelig når den ikke er Claude sin egen.
+  const host = destinationHost(d);
+  const trusted = isClaudeHost(host);
+  const client = d?.client?.name || (trusted ? 'Claude' : t('conn.unknownApp'));
   const decide = async approve => {
     buttons.forEach(b => { b.disabled = true; });
     try {
@@ -83,14 +93,19 @@ async function consentView(me) {
     } catch (e) { msg.textContent = errMsg(e); buttons.forEach(b => { b.disabled = false; }); }
   };
   const msg = h('p', { class: 'form-error', role: 'alert' });
-  const buttons = [
+  const buttons = trusted ? [
     h('button', { class: 'btn ghost', type: 'button', onclick: () => decide(false) }, t('conn.deny')),
     h('button', { class: 'btn primary', type: 'button', onclick: () => decide(true) }, t('conn.allow')),
+  ] : [
+    h('button', { class: 'btn ghost danger-text', type: 'button', onclick: () => decide(true) }, t('conn.allow')),
+    h('button', { class: 'btn primary', type: 'button', onclick: () => decide(false) }, t('conn.deny')),
   ];
   page(
     h('h1', null, t('conn.askTitle', { client })),
     h('p', null, t('conn.askText', { client, email: d?.user?.email || me.user.email })),
-    h('ul', { class: 'connect-list' }, h('li', null, t('conn.can1')), h('li', null, t('conn.can2')), h('li', null, t('conn.cannot'))),
+    h('p', { class: 'connect-dest' + (trusted ? '' : ' warn') }, t('conn.sendsTo'), ' ', h('b', null, host || t('conn.unknownHost'))),
+    trusted ? null : h('p', { class: 'connect-warn', role: 'alert' }, '⚠️ ' + t('conn.notClaude')),
+    h('ul', { class: 'connect-list' }, h('li', null, t('conn.can1')), h('li', null, t('conn.can2')), h('li', null, t(trusted ? 'conn.cannot' : 'conn.untrustedAll'))),
     msg,
     h('div', { class: 'row connect-buttons' }, ...buttons),
     h('p', { class: 'muted small-text' }, t('conn.revoke')),

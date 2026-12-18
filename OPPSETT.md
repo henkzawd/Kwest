@@ -38,7 +38,7 @@ Lærersiden (Kwest Studio) blir: **https://kwestlog.vercel.app/studio**
    - Trykk **SQL Editor** i menyen til venstre.
    - Åpne filen [`supabase/oppsett.sql`](supabase/oppsett.sql) her på GitHub, trykk kopier-knappen (to firkanter øverst til høyre på filen).
    - Lim inn i SQL Editor og trykk **Run**. Det skal stå *Success*.
-4. **Slå av e-postbekreftelse** (ellers får ikke kollegene dine laget konto – Supabase sin gratis e-post sender bare til deg selv):
+4. **Slå av e-postbekreftelse foreløpig** (ellers får ikke kollegene dine laget konto – Supabase sin gratis e-post sender bare til deg selv). Når Del 5 er gjort, slår du den på igjen:
    - Trykk **Authentication** i menyen → **Sign In / Providers** (kan hete *Providers*) → **Email**.
    - Slå av **Confirm email** og trykk **Save**.
 5. **Fortell Supabase hvor nettsiden ligger:**
@@ -104,6 +104,13 @@ Kwest sender e-post fra Gmail-kontoen **kwestgiver@gmail.com**: «glemt passord�
    - **Body:** slett det som står der. Åpne filen [`supabase/epost-nytt-passord.html`](supabase/epost-nytt-passord.html) her på GitHub, trykk kopier-knappen og lim inn. Trykk **Save**.
 
 Er punkt 3 ikke gjort, virker godkjenning som før, men læreren får ingen e-post. Du får da en melding om å gi beskjed selv.
+
+5. **Slå på e-postbekreftelse igjen** (anbefalt, når punkt 2 er gjort). Da må den som lager en konto, bekrefte at e-postadressen faktisk er deres. Ellers kan hvem som helst lage en konto med en kollegas navn og e-postadresse, og du kan komme til å godkjenne feil person.
+   - **Authentication** → **Sign In / Providers** → **Email**. Slå på **Confirm email** og trykk **Save**.
+   - **Norsk tekst i bekreftelses-e-posten:** **Authentication** → **Emails** → **Templates** → **Confirm sign up**.
+     - **Subject:** `Bekreft e-postadressen din i Kwest`
+     - **Body:** slett det som står der. Åpne filen [`supabase/epost-bekreft-konto.html`](supabase/epost-bekreft-konto.html) her på GitHub, trykk kopier-knappen og lim inn. Trykk **Save**.
+   - Kontoer som allerede finnes, påvirkes ikke.
 
 ## Godt å vite
 

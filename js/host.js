@@ -1,5 +1,5 @@
 // Storskjermen: læreren starter spillet, viser spørsmål, resultater og pallen.
-import { h, svg, clear, qs, makePin, shuffle, baseUrl, normText, confirmBox, toast, zoomImage } from './util.js';
+import { h, svg, clear, qs, makePin, shuffle, baseUrl, normText, confirmBox, toast, zoomImage, csvCell } from './util.js';
 import { t, langButton, useTheme } from './i18n.js';
 import { backend } from './backend.js';
 import { SHAPES, CLOUD_COLORS, SCORED, DISCUSS_TYPES, TEAM_COLORS, REACTIONS, answerStyle, themeOf, units, gainUnits, setFloorScale, maxPoints, FLOORS, needsAll, optionCorrect, finaleIndex, colorIndex, playable, judge, speedPoints, basePoints, readTime, musicFor } from './game.js';
@@ -8,6 +8,7 @@ import { wordmark, exclamationSvg, questionSvg, setFavicon, peakPennant } from '
 import { hikerSvg, hash } from './hikers.js';
 import { citizenSvg, cityLobbyScene, cityBoardBackdrop, cityPodiumScene, podiumLabelAt, CITY_FACADES } from './city.js';
 import { sound } from './music.js';
+import { idFor, verifier } from './sign.js';
 
 setFavicon();
 const app = document.getElementById('app');
@@ -19,12 +20,15 @@ const FROM = TEST ? Math.max(0, (parseInt(qs('fra'), 10) || 1) - 1) : 0;
 const STORE = (TEST ? 'kwest-test-' + (FROM ? FROM + '-' : '') : 'kwest-host-') + quizId;
 const BOTS = ['Bot Bjørn', 'Bot Berit', 'Bot Bendik', 'Bot Bodil', 'Bot Brage'];
 const REVOTE_INTRO_MS = 3000; // ny stemmerunde: spørsmålet er allerede lest
+const SURE_WAIT = 6000; // når alle har svart: så lenge vi venter på «hvor sikker er du?» før fasit
 
 let quiz = null;
 let ch = null;
 let inn = null;
 let rosterTimer = null;
 let allInTimer = null;
+let allInAt = 0; // da alle hadde svart
+const verifiers = new Map(); // elev-id -> sjekk av signaturen til mobilen
 const rosterQueue = {};
 let tick = null;
 let lastTick = 0; // sist spilte nedtellingslyd (sekunder igjen)
@@ -35,6 +39,7 @@ const G = {
   pin: null, phase: 'lobby', qi: -1, locked: false,
   players: {}, // id -> { name, score, streak, ok, pts, answered, joinedAt, climb }
   answers: {}, // id -> { value, t }
+  sure: {}, // id -> 1–10: hvor sikker eleven var på svaret (bare når læreren har slått det på)
   map: null, labels: null, qStart: 0, hidden: [],
   teams: 0, teamOf: {}, // antall lag (0 = uten lag) og hvilket lag hver elev er på
   reactions: true,
@@ -101,6 +106,7 @@ async function init() {
   inn.on('join', onJoin);
   inn.on('answer', onAnswer);
   inn.on('react', onReact);
+  inn.on('sure', onSure);
   await Promise.all([ch.subscribe(), inn.subscribe()]);
   if (restored) {
     toast(t('host.restore'));
@@ -126,17 +132,23 @@ function center(...children) {
 }
 
 // ---------- Meldinger fra elevene ----------
-function onJoin(p) {
+async function onJoin(p) {
   const id = String(p.id || '');
   const name = String(p.name || '').replace(/\s+/g, ' ').trim().slice(0, 15);
   if (!id || !name) return;
+  // Ny elev med signatur: id-en må være regnet ut fra mobilens nøkkel, så ingen kan ta en annens plass.
+  let k = null;
+  if (!G.players[id] && p.k) {
+    k = { x: String(p.k.x || ''), y: String(p.k.y || '') };
+    if (await idFor(k).catch(() => '') !== id) return;
+  }
   const existing = G.players[id];
   if (existing) return reply(id, { ok: true, score: existing.score, answered: !!G.answers[id], name: existing.name });
   if (G.locked) return reply(id, { ok: false, error: 'locked' });
   if (!G.anon && Object.values(G.players).some(pl => pl.name.toLowerCase() === name.toLowerCase())) return reply(id, { ok: false, error: 'taken' });
   // Anonyme navn: det eleven skrev brukes ikke (og lagres ikke) – eleven får et tilfeldig navn.
   const shown = G.anon ? anonName() : name;
-  G.players[id] = { name: shown, score: 0, streak: 0, ok: null, pts: 0, answered: false, joinedAt: Date.now(), history: {} };
+  G.players[id] = { name: shown, score: 0, streak: 0, ok: null, pts: 0, answered: false, joinedAt: Date.now(), history: {}, k };
   if (G.teams) G.teamOf[id] = smallestTeam();
   reply(id, { ok: true, score: 0, name: shown });
   persist();
@@ -201,13 +213,58 @@ function flushOut() {
   ch?.send('state', { ...statePayload(), replies });
 }
 
-function onAnswer(p) {
-  if (G.phase !== 'question' || p.qi !== G.qi || (p.round || 1) !== G.round || !G.players[p.id] || G.answers[p.id]) return;
-  G.answers[p.id] = { value: p.value, t: Date.now() - G.qStart };
+// Sjekker at meldingen kommer fra mobilen til eleven (elever uten signatur, f.eks. testelever, slipper).
+async function verified(id, event, data, sig) {
+  const k = G.players[id]?.k;
+  if (!k) return true;
+  if (typeof sig !== 'string' || !sig) return false;
+  if (!verifiers.has(id)) verifiers.set(id, verifier(k).catch(() => null));
+  const check = await verifiers.get(id);
+  return !!check && check([G.pin, event, ...data], sig);
+}
+
+async function onAnswer(p) {
+  const fresh = () => G.phase === 'question' && p.qi === G.qi && (p.round || 1) === G.round && G.players[p.id] && !G.answers[p.id];
+  if (!fresh()) return;
+  const at = Date.now() - G.qStart;
+  if (!(await verified(p.id, 'answer', [p.qi, p.round || 1, p.value], p.s)) || !fresh()) return;
+  G.answers[p.id] = { value: p.value, t: at };
   persist();
   updateCount();
-  // Alle har svart: vent litt før fasit, så meldingene ikke kommer i samme sekund.
-  if (Object.keys(G.answers).length >= Object.keys(G.players).length && !allInTimer) allInTimer = setTimeout(reveal, 1200);
+  checkAllIn();
+}
+
+// «Hvor sikker er du?» er slått på for dette spørsmålet (bare spørsmål med fasit).
+function askSure(cur) { return !!quiz.settings?.confidence && !!cur && SCORED.includes(cur.type); }
+
+async function onSure(p) {
+  const v = Number(p.v);
+  const cur = q();
+  const fresh = () => ['question', 'reveal'].includes(G.phase) && p.qi === G.qi && (p.round || 1) === G.round && G.answers[p.id] && G.sure[p.id] === undefined;
+  if (!askSure(cur) || !Number.isInteger(v) || v < 1 || v > 10 || !fresh()) return;
+  if (!(await verified(p.id, 'sure', [p.qi, p.round || 1, p.v], p.s)) || !fresh()) return;
+  G.sure[p.id] = v;
+  // Kom vurderingen rett etter fasit, telles den med likevel.
+  if (G.phase === 'reveal') {
+    const hist = G.players[p.id]?.history?.[G.qi];
+    if (hist) hist.c = v;
+    const old = document.querySelector('.sure-meter'), meter = sureMeter(cur);
+    if (old) old.replaceWith(meter || '');
+    else if (meter) document.querySelector('.hfoot .btn.primary')?.before(meter);
+  }
+  persist();
+  checkAllIn();
+}
+
+// Alle har svart: vent litt før fasit, så meldingene ikke kommer i samme sekund.
+// Spør vi hvor sikre elevene er, venter vi litt lenger (til alle har svart på det, eller høyst SURE_WAIT).
+function checkAllIn() {
+  if (G.phase !== 'question' || Object.keys(G.answers).length < Object.keys(G.players).length) return;
+  allInAt ||= Date.now();
+  const waiting = askSure(q()) && Object.keys(G.answers).some(id => G.sure[id] === undefined);
+  const at = waiting ? allInAt + SURE_WAIT : Math.min(Date.now() + 1200, allInAt + SURE_WAIT);
+  clearTimeout(allInTimer);
+  allInTimer = setTimeout(reveal, Math.max(0, at - Date.now()));
 }
 
 function kick(id) {
@@ -294,7 +351,7 @@ function statePayload() {
   if (CITY) { st.th = 'city'; st.fl = maxPoints(quiz); } // mobilene bytter til samme tema og samme etasjeskala
   if (G.teams) st.teams = { n: G.teams, of: G.teamOf };
   const cur = q();
-  const qInfo = () => ({ type: cur.type, multi: needsAll(cur) || undefined, labels: G.labels, maxWords: cur.maxWords, min: cur.min, max: cur.max, step: cur.step, unit: cur.unit, finale: isFinale() || undefined });
+  const qInfo = () => ({ type: cur.type, text: String(cur.text || '').trim().slice(0, 400) || undefined, multi: needsAll(cur) || undefined, labels: G.labels, maxWords: cur.maxWords, min: cur.min, max: cur.max, step: cur.step, unit: cur.unit, finale: isFinale() || undefined, sure: askSure(cur) || undefined });
   if (G.phase === 'intro' && cur) {
     st.startsIn = Math.max(0, (G.introEnd || 0) - Date.now());
     st.remaining = cur.time * 1000;
@@ -348,6 +405,7 @@ function goTo(i) {
   clearTimeout(introTimer);
   G.qi = i;
   G.answers = {};
+  G.sure = {};
   G.hidden = [];
   G.round = 1; G.first = null; G.firstN = 0; G.discussNow = false;
   const cur = q();
@@ -382,6 +440,8 @@ function startQuestion() {
   clearTimeout(introTimer);
   if (!G.labels && ['quiz', 'poll', 'order'].includes(q().type)) prepareQuestion(q());
   G.answers = {};
+  G.sure = {};
+  allInAt = 0;
   G.qStart = Date.now();
   G.phase = 'question';
   commit(false); // ingen ny melding – mobilene vet allerede når spørsmålet starter
@@ -396,7 +456,12 @@ function botsAnswer() {
   const limit = Math.max(2000, cur.time * 1000 * 0.7);
   Object.keys(G.players).forEach(id => {
     // Hoppet læreren videre før testeleven rakk å svare, svarer den ikke.
-    setTimeout(() => { if (G.phase === 'question' && G.qi === qi && G.round === round) onAnswer({ id, qi, round, value: botValue(cur) }); }, 1200 + Math.random() * Math.min(limit, 9000));
+    setTimeout(() => {
+      if (G.phase !== 'question' || G.qi !== qi || G.round !== round) return;
+      onAnswer({ id, qi, round, value: botValue(cur) });
+      // Testelevene svarer også på «hvor sikker er du?» (litt etter svaret).
+      if (askSure(cur)) setTimeout(() => onSure({ id, qi, round, v: 1 + Math.floor(Math.random() * 10) }), 400 + Math.random() * 1500);
+    }, 1200 + Math.random() * Math.min(limit, 9000));
   });
 }
 function botValue(cur) {
@@ -458,6 +523,7 @@ function revote() {
   clearTimeout(introTimer);
   G.round = 2;
   G.answers = {};
+  G.sure = {};
   G.discussNow = false;
   G.phase = 'intro';
   G.introMs = Math.min(REVOTE_INTRO_MS, readTime(quiz.settings) * 1000);
@@ -480,6 +546,7 @@ function rankMap() {
 function reveal() {
   clearTimeout(allInTimer);
   allInTimer = null;
+  allInAt = 0;
   if (G.phase !== 'question') return;
   clearInterval(tick);
   const cur = q();
@@ -499,7 +566,7 @@ function reveal() {
     pl.pts = pl.ok ? speedPoints(cur, a.t) : 0;
     pl.score += pl.pts;
     pl.streak = pl.ok ? pl.streak + 1 : 0;
-    pl.history[G.qi] = { a: a ? answerText(cur, a.value) : '', ok: pl.ok, pts: pl.pts };
+    pl.history[G.qi] = { a: a ? answerText(cur, a.value) : '', ok: pl.ok, pts: pl.pts, ...(a && G.sure[id] ? { c: G.sure[id] } : {}) };
   }
   // Comeback: hvem klatret mest på dette spørsmålet?
   if (scored) {
@@ -529,10 +596,7 @@ function answerText(cur, v) {
 }
 
 function downloadResults() {
-  const esc = v => {
-    const s = String(v ?? '');
-    return /[";\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
-  };
+  const esc = csvCell;
   const qsAll = quiz.questions.map((x, i) => ({ q: playable(x), i })).filter(x => x.q.type !== 'info' && x.q.type !== 'scoreboard');
   const head = [t('res.place'), t('res.name'), ...(G.teams ? [t('res.team')] : []), t('res.score'), t('res.correct'),
     ...qsAll.map(x => `${x.i + 1}. ${(x.q.text || t('type.' + x.q.type)).replace(/\s+/g, ' ').slice(0, 60)}`)];
@@ -589,6 +653,8 @@ function buildSummary() {
       answers: Object.values(groups).sort((a, b) => b.n - a.n).slice(0, cur.type === 'wordcloud' ? 15 : 6),
     };
     if (scored) { item.ok = hist.filter(hh => hh.ok).length; item.none = hist.filter(hh => !hh.a).length; }
+    const sure = hist.map(hh => hh.c).filter(v => v >= 1 && v <= 10);
+    if (sure.length) { item.sure = Math.round(10 * sure.reduce((a, b) => a + b, 0) / sure.length) / 10; item.sureN = sure.length; }
     questions.push(item);
   });
   return { v: 1, teams: G.teams || 0, questions };
@@ -999,7 +1065,27 @@ function renderReveal(main) {
   put(main, h('div', { class: 'reveal-body' }, sideExp ? h('div', { class: 'reveal-split' + (cur.explanationImage ? ' big-exp' : '') }, body, sideExp) : body), audioPlayer(cur, false));
   put(main, h('div', { class: 'hfoot' },
     SCORED.includes(cur.type) ? h('span', { class: 'reveal-stat' }, t('host.correctCount', { n: nCorrect, total: nPlayers })) : h('span', null),
+    sureMeter(cur),
     h('button', { class: 'btn primary big', onclick: next }, G.qi >= total() - 1 ? t('host.podium') : t('host.next'))));
+}
+
+// Hvor sikre elevene var: en diskret linje fra 1 (ren gjetning) til 10 (helt sikker) med snittet.
+// Lavt snitt (f.eks. 2) er et tegn på at det kan lønne seg å forklare litt mer.
+function sureMeter(cur) {
+  if (!askSure(cur)) return null;
+  const vals = Object.keys(G.answers).map(id => G.sure[id]).filter(v => v >= 1 && v <= 10);
+  if (!vals.length) return null;
+  const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+  const pos = v => ((v - 1) / 9 * 100).toFixed(1) + '%';
+  const num = mean.toLocaleString(document.documentElement.lang === 'en' ? 'en' : 'nb', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  return h('div', { class: 'sure-meter' + (mean < 4 ? ' low' : ''), title: t('host.sureHelp') },
+    h('span', { class: 'sure-label' }, t('host.sure')),
+    h('span', { class: 'sure-end' }, '1'),
+    h('span', { class: 'sure-line' },
+      Array.from({ length: 10 }, (_, i) => h('i', { style: { left: pos(i + 1) } })),
+      h('b', { class: 'sure-dot', style: { left: pos(mean) } })),
+    h('span', { class: 'sure-end' }, '10'),
+    h('span', { class: 'sure-mean' }, t('host.sureMean', { n: num, count: vals.length })));
 }
 
 // Fasiten som tekst til mobilen, slik at den kan vise «Riktig svar: …» til de som svarte feil.

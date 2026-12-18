@@ -166,6 +166,14 @@ export function readImage(file, maxSide = 1280, quality = 0.82) {
   });
 }
 
+// Én celle i et regneark (CSV med semikolon, åpnes i Excel).
+// Tekst som starter med = + - @ kunne blitt kjørt som en formel i Excel, så den får en ' foran (vanlige tall beholdes).
+export function csvCell(v) {
+  let s = String(v ?? '');
+  if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+([.,]\d+)?$/.test(s)) s = "'" + s;
+  return /[";\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
 export function download(filename, text, type = 'application/json') {
   const a = h('a', { href: URL.createObjectURL(new Blob([text], { type })), download: filename });
   document.body.append(a);
