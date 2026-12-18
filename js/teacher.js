@@ -1,7 +1,7 @@
 // Lærersiden: innlogging, oversikt over kwest, redigering, import/AI og brukeradministrasjon.
 import { h, svg, clear, debounce, modal, confirmBox, toast, readImage, download, copyText, fmtDate, baseUrl, uid, csvCell } from './util.js';
 import { t, lang, langButton } from './i18n.js';
-import { backend } from './backend.js';
+import { backend, sendSummaries } from './backend.js';
 import { SHAPES, answerStyle, applyTheme, themeOf, THEMES, TYPES, TYPE_ICONS, TIMES, DISCUSS_TYPES, SCORED, colorIndex, newQuestion, emptyQuiz, normalizeQuiz, exportQuiz, validateQuiz, READ_TIMES, DEFAULT_READ_TIME, readTime, SOUNDTRACKS, soundtrack } from './game.js';
 import { feedbackDialog } from './feedback.js';
 import { icon } from './icons.js';
@@ -26,7 +26,12 @@ async function route() {
   if (!me) return authView('login', play ? t('auth.loginToPlay') : '');
   if (!me.profile?.approved) return pendingView();
   if (play && /^[\w-]+$/.test(play)) return location.replace('host.html?id=' + play);
-  if (!cleaned) { cleaned = true; backend.cleanup().catch(() => {}); } // sletter gamle personopplysninger
+  if (!cleaned) {
+    cleaned = true;
+    backend.cleanup().catch(() => {}); // sletter gamle personopplysninger
+    // Oppsummeringer fra spill som ikke ble lagret (dårlig nett, fanen lukket midt i spillet) sendes nå.
+    sendSummaries(me.user.id).then(r => { if (r.sent) { toast(t('sum.savedLater'), 'ok'); if (location.hash.startsWith('#/resultater')) route(); } }).catch(() => {});
+  }
   const [, page, id] = (location.hash || '#/').split('/');
   if (page === 'resultater') return resultsView(id || null);
   if (page === 'rediger' && id) return editorView(id);

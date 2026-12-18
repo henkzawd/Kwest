@@ -1,7 +1,7 @@
 // Storskjermen: læreren starter spillet, viser spørsmål, resultater og pallen.
-import { h, svg, clear, qs, makePin, shuffle, baseUrl, normText, confirmBox, toast, zoomImage, csvCell } from './util.js';
+import { h, svg, clear, qs, makePin, shuffle, baseUrl, normText, confirmBox, toast, zoomImage, csvCell, uuid } from './util.js';
 import { t, langButton, useTheme } from './i18n.js';
-import { backend } from './backend.js';
+import { backend, queueSummary, dropSummary, sendSummaries } from './backend.js';
 import { SHAPES, CLOUD_COLORS, SCORED, DISCUSS_TYPES, TEAM_COLORS, REACTIONS, answerStyle, themeOf, units, gainUnits, setFloorScale, maxPoints, FLOORS, needsAll, optionCorrect, finaleIndex, colorIndex, playable, judge, speedPoints, basePoints, readTime, musicFor } from './game.js';
 import { icon } from './icons.js';
 import { wordmark, exclamationSvg, questionSvg, setFavicon, peakPennant } from './logo.js';
@@ -23,6 +23,7 @@ const REVOTE_INTRO_MS = 3000; // ny stemmerunde: spørsmålet er allerede lest
 const SURE_WAIT = 6000; // når alle har svart: så lenge vi venter på «hvor sikker er du?» før fasit
 
 let quiz = null;
+let myId = null; // læreren som holder spillet (oppsummeringen lagres på denne kontoen)
 let ch = null;
 let inn = null;
 let rosterTimer = null;
@@ -73,6 +74,7 @@ async function init() {
   // Ikke innlogget (f.eks. ny PC): send læreren til innlogging, og så rett tilbake hit.
   if (!sess) return location.replace('studio.html?spill=' + encodeURIComponent(quizId || ''));
   if (!sess?.profile?.approved) return center(exclamationSvg(80), t('host.loginFirst'), h('a', { class: 'btn primary', href: 'studio.html' }, t('auth.login')));
+  myId = sess.user.id;
   try {
     const row = await backend.getQuiz(quizId);
     quiz = row.data;
@@ -91,6 +93,11 @@ async function init() {
     if (saved && saved.pin && saved.phase !== 'podium') { Object.assign(G, saved); restored = true; }
   } catch { /* ignorer */ }
   if (!G.pin) { G.pin = makePin(); G.anon = !!quiz.settings?.anonymous; }
+  G.sumId ||= uuid(); // samme id hele spillet, så oppsummeringen aldri lagres to ganger
+  // Siden ble lastet på nytt midt i spillet: spillet fortsetter, så reservekopien fra forrige side trengs ikke.
+  if (restored) dropSummary(G.sumId);
+  // Lukkes fanen midt i spillet, tas en reservekopi som lagres neste gang Kwest Studio åpnes.
+  window.addEventListener('pagehide', () => { if (!TEST && !G.saved && playedAny()) queueSummary(summaryRow()); });
 
   // To kanaler: «ut» (læreren → alle elever) og «inn» (elever → bare læreren).
   if (TEST) {
@@ -660,17 +667,34 @@ function buildSummary() {
   return { v: 1, teams: G.teams || 0, questions };
 }
 
-async function saveSummary() {
-  if (TEST || G.saved || !playerIds().length) return;
+// Har minst én elev svart på minst ett spørsmål?
+function playedAny() {
+  return playerIds().some(id => Object.keys(G.players[id].history || {}).length);
+}
+function summaryRow() {
+  return { id: G.sumId, owner: myId, played_at: new Date().toISOString(), quiz_id: quizId, title: quiz.title || '', players: playerIds().length, summary: buildSummary() };
+}
+// Legger oppsummeringen i nettleseren først (så den ikke kan gå tapt), og sender den så – med flere forsøk.
+function stashSummary() {
+  if (TEST || G.saved || !playedAny()) return false;
   G.saved = true;
-  try {
-    await backend.saveSession({ quiz_id: quizId, title: quiz.title || '', players: playerIds().length, summary: buildSummary() });
-    toast(t('sum.saved'), 'ok');
-  } catch (e) { console.warn('Lagret ikke oppsummeringen:', e?.message || e); }
+  queueSummary(summaryRow());
+  return true;
+}
+async function saveSummary() {
+  if (!stashSummary()) return;
+  const r = await sendSummaries(myId, { tries: 3 });
+  if (!r.left) toast(t('sum.saved'), 'ok');
+  else {
+    console.warn('Lagret ikke oppsummeringen ennå:', r.error?.message || r.error);
+    toast(t('sum.saveLater'), 'bad');
+  }
 }
 
 async function endGame() {
   if (G.phase !== 'podium' && !(await confirmBox(t('host.end'), t('host.endConfirm'), t('host.end'), t('common.cancel')))) return;
+  // Avsluttet før pallen: det som er spilt så langt, lagres likevel (Kwest Studio sender det når den åpnes).
+  stashSummary();
   ch?.send('end', {});
   sessionStorage.removeItem(STORE);
   setTimeout(() => { location.href = TEST ? 'studio.html#/rediger/' + quizId : 'studio.html'; }, 300);
