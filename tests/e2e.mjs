@@ -468,6 +468,22 @@ try {
   await host.locator('.sum-item').first().waitFor();
   step('Resultater: anonym oppsummering lagret etter spillet, uten navn, og kan lastes ned');
 
+  // Lagringen feilet (f.eks. dårlig nett): reservekopien i nettleseren lagres neste gang Studio åpnes – én gang
+  const firstSum = JSON.parse(stored)[0];
+  await host.evaluate(async (s) => {
+    const m = await import('./js/backend.js');
+    const me = await m.backend.session();
+    m.queueSummary({ ...s, id: crypto.randomUUID(), owner: me.user.id, title: 'Reservekopi', played_at: new Date().toISOString() });
+    m.queueSummary({ ...s, owner: me.user.id }); // allerede lagret: skal ikke bli dobbel
+  }, firstSum);
+  await host.goto(URL0 + 'studio.html#/resultater');
+  await host.reload(); // bare emneknaggen endret seg: last siden på nytt, som når Studio åpnes
+  await host.getByText('Oppsummering fra et tidligere spill er nå lagret').waitFor();
+  await host.locator('.sum-item', { hasText: 'Reservekopi' }).waitFor();
+  if ((await host.locator('.sum-item').count()) !== 2) throw new Error('Reservekopien skulle gi nøyaktig én ny oppsummering');
+  if (await host.evaluate(() => localStorage.getItem('kwest-pending-summaries'))) throw new Error('Ventende oppsummeringer ble ikke ryddet bort');
+  step('Resultater: oppsummering som ikke ble lagret, lagres automatisk senere (uten dobbeltlagring)');
+
   // Engelsk
   await p2.goto(URL0);
   await p2.getByRole('button', { name: 'English' }).click();

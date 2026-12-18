@@ -125,7 +125,7 @@ function supabaseBackend() {
 
     // Anonyme oppsummeringer etter spill (bare samlede tall, ingen navn).
     async saveSession(s) {
-      ok(await client.from('sessions').insert({ quiz_id: s.quiz_id, title: s.title, players: s.players, summary: s.summary }));
+      ok(await client.from('sessions').insert({ ...(s.id ? { id: s.id, played_at: s.played_at } : {}), quiz_id: s.quiz_id, title: s.title, players: s.players, summary: s.summary }));
     },
     async listSessions() {
       return ok(await client.from('sessions').select('id,quiz_id,title,played_at,players,summary').order('played_at', { ascending: false }).limit(500));
@@ -304,7 +304,9 @@ function demoBackend() {
     },
 
     async saveSession(s) {
-      write('kwest-demo-sessions', [{ id: uid(), owner: current(), quiz_id: s.quiz_id, title: s.title, players: s.players, summary: s.summary, played_at: new Date().toISOString() }, ...read('kwest-demo-sessions', [])]);
+      const list = read('kwest-demo-sessions', []);
+      if (s.id && list.some(x => x.id === s.id)) throw Object.assign(new Error('duplicate key'), { code: '23505' });
+      write('kwest-demo-sessions', [{ id: s.id || uid(), owner: current(), quiz_id: s.quiz_id, title: s.title, players: s.players, summary: s.summary, played_at: s.played_at || new Date().toISOString() }, ...list]);
     },
     async listSessions() { return read('kwest-demo-sessions', []).filter(x => x.owner === current()); },
     async deleteSession(id) { write('kwest-demo-sessions', read('kwest-demo-sessions', []).filter(x => x.id !== id)); },
@@ -339,3 +341,39 @@ function demoBackend() {
 }
 
 export const backend = SUPABASE_URL && SUPABASE_KEY && window.supabase ? supabaseBackend() : demoBackend();
+
+// ---------- Oppsummeringer som venter på å bli lagret ----------
+// Oppsummeringen etter et spill legges først i nettleseren og sendes så til databasen.
+// Mislykkes det (f.eks. dårlig nett i auditoriet), prøver Kwest igjen – også neste gang Kwest Studio åpnes.
+// Den inneholder ingen navn (se buildSummary i host.js).
+const PENDING = 'kwest-pending-summaries';
+const MAX_AGE = 60 * 24 * 3600 * 1000; // eldre enn 60 dager gis det opp
+function readPending() {
+  try { return (JSON.parse(localStorage.getItem(PENDING)) || []).filter(x => x?.id && Date.now() - Date.parse(x.played_at) < MAX_AGE); } catch { return []; }
+}
+function writePending(list) {
+  try { list.length ? localStorage.setItem(PENDING, JSON.stringify(list.slice(-20))) : localStorage.removeItem(PENDING); } catch { /* fullt */ }
+}
+export function queueSummary(s) { writePending([...readPending().filter(x => x.id !== s.id), s]); }
+export function dropSummary(id) { writePending(readPending().filter(x => x.id !== id)); }
+export function pendingSummaries(owner) { return readPending().filter(x => x.owner === owner); }
+
+// Sender ventende oppsummeringer for denne læreren. tries = antall forsøk per oppsummering.
+export async function sendSummaries(owner, { tries = 1 } = {}) {
+  let sent = 0, error = null;
+  for (const s of pendingSummaries(owner)) {
+    for (let k = 0; k < tries; k++) {
+      try {
+        const { owner: _o, ...row } = s;
+        await backend.saveSession(row);
+        dropSummary(s.id); sent++; break;
+      } catch (e) {
+        // Allerede lagret (23505), eller kwestet er slettet (23503): ingenting mer å gjøre.
+        if (e?.code === '23505' || e?.code === '23503') { dropSummary(s.id); break; }
+        error = e;
+        if (k < tries - 1) await new Promise(r => setTimeout(r, [1500, 4000, 8000][k] || 8000));
+      }
+    }
+  }
+  return { sent, error, left: pendingSummaries(owner).length };
+}
